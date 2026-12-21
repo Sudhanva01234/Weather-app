@@ -237,6 +237,7 @@ h2 {
     cursor: pointer;
     box-shadow: 0 10px 25px rgba(0,0,0,0.3);
     transition: 0.3s;
+    z-index: 2000; /* stay above the Leaflet map layers */
 }
 
 .chat-btn:hover {
@@ -248,7 +249,10 @@ h2 {
     bottom: 110px;
     right: 30px;
     width: 340px;
+    max-width: calc(100vw - 40px);
     height: 450px;
+    max-height: calc(100vh - 140px);
+    z-index: 2000; /* stay above the Leaflet map layers */
     border-radius: 25px;
     background: rgba(255,255,255,0.15);
     backdrop-filter: blur(30px);
@@ -324,4 +328,29 @@ h2 {
     background: linear-gradient(45deg, #ff6ec4, #7873f5);
     color: white;
     cursor: pointer;
+}
+
+.chat-input-area button:disabled {
+    opacity: 0.6;
+    cursor: wait;
+}
+
+.message.typing {
+    opacity: 0.7;
+    font-style: italic;
+}
+
+/* Status / error text inside the weather card */
+.card .status {
+    font-size: 17px;
+    opacity: 0.9;
+}
+
+.card .status.error {
+    color: #fff;
+    background: rgba(220, 38, 38, 0.55);
+    padding: 12px 18px;
+    border-radius: 18px;
+    display: inline-block;
+    opacity: 1;
 }

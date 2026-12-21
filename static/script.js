@@ -1,12 +1,16 @@
-const API_KEY = "YOUR_OPENWEATHER_API_KEY"; // Put your real key here
+// No API key is needed here: all weather and AI calls go through the Flask
+// backend, which reads the keys from the .env file.
 
-let storedWeatherData = null;
+let currentLocation = null;   // { lat, lon, name } of the place on screen
+let latestRequestId = 0;      // ignores slow responses from older searches
 
-let map = L.map('map').setView([20.5937, 78.9629], 4);
+let map = L.map('map', { worldCopyJump: true }).setView([20.5937, 78.9629], 4);
 
 // English Map Tiles
 L.tileLayer('https://{s}.basemaps.cartocdn.com/light_all/{z}/{x}/{y}{r}.png', {
-    attribution: '&copy; OpenStreetMap & CartoDB'
+    attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors &copy; <a href="https://carto.com/attributions">CARTO</a>',
+    subdomains: 'abcd',
+    maxZoom: 19
 }).addTo(map);
 
 let marker;
@@ -15,18 +19,18 @@ let marker;
 // MAP CLICK
 // =======================
 map.on('click', function(e) {
-
-    const lat = e.latlng.lat;
-    const lon = e.latlng.lng;
-
-    setMarker(lat, lon);
-    fetchWeather({ lat: lat, lon: lon });
+    // wrap() keeps longitude in -180..180 even after panning around the globe
+    const point = e.latlng.wrap();
+    setMarker(point.lat, point.lng);
+    fetchWeather({ lat: point.lat, lon: point.lng });
 });
 
-function setMarker(lat, lon) {
+function setMarker(lat, lon, recenter = true) {
     if (marker) map.removeLayer(marker);
     marker = L.marker([lat, lon]).addTo(map);
-    map.setView([lat, lon], 8);
+    if (recenter) {
+        map.setView([lat, lon], Math.max(map.getZoom(), 8));
+    }
 }
 
 // =======================
@@ -36,17 +40,8 @@ function searchCity() {
     const city = document.getElementById("cityInput").value.trim();
     if (!city) return;
 
+    // The backend returns the city's coordinates, so the map moves too.
     fetchWeather({ city: city });
-
-    // Move map using geocoding
-    fetch(`https://api.openweathermap.org/geo/1.0/direct?q=${city}&limit=1&appid=${API_KEY}`)
-        .then(res => res.json())
-        .then(data => {
-            if (data && data.length > 0) {
-                setMarker(data[0].lat, data[0].lon);
-            }
-        })
-        .catch(err => console.error("Geocode error:", err));
 }
 
 // =======================
@@ -58,13 +53,13 @@ document.addEventListener("DOMContentLoaded", function () {
     const chatInput = document.getElementById("chatInput");
 
     if (cityInput) {
-        cityInput.addEventListener("keypress", function(e){
+        cityInput.addEventListener("keydown", function(e){
             if (e.key === "Enter") searchCity();
         });
     }
 
     if (chatInput) {
-        chatInput.addEventListener("keypress", function(e){
+        chatInput.addEventListener("keydown", function(e){
             if (e.key === "Enter") sendMessage();
         });
     }
@@ -73,25 +68,44 @@ document.addEventListener("DOMContentLoaded", function () {
 // =======================
 // FETCH WEATHER
 // =======================
+async function readJson(res) {
+    try {
+        return await res.json();
+    } catch {
+        return {};
+    }
+}
+
 function fetchWeather(payload) {
+
+    const requestId = ++latestRequestId;
+    showStatus("Loading weather…");
 
     fetch("/weather", {
         method: "POST",
         headers: {"Content-Type": "application/json"},
         body: JSON.stringify(payload)
     })
-    .then(res => {
-        if (!res.ok) throw new Error("Weather fetch failed");
-        return res.json();
+    .then(async res => {
+        const data = await readJson(res);
+        if (!res.ok || data.error) {
+            throw new Error(data.error || "Unable to fetch weather.");
+        }
+        return data;
     })
     .then(data => {
+        if (requestId !== latestRequestId) return; // a newer search has started
 
-        if (data.error) {
-            alert("Location not found");
-            return;
+        currentLocation = {
+            lat: data.current.lat,
+            lon: data.current.lon,
+            name: data.current.city
+        };
+
+        // City searches move the map; map clicks keep the marker where it was clicked.
+        if (payload.city) {
+            setMarker(data.current.lat, data.current.lon);
         }
-
-        storedWeatherData = data;
 
         displayCurrentWeather(data.current);
         displayForecast(data.daily);
@@ -99,9 +113,34 @@ function fetchWeather(payload) {
         autoScroll();
     })
     .catch(err => {
+        if (requestId !== latestRequestId) return;
         console.error("Weather error:", err);
-        alert("Unable to fetch weather.");
+        const message = err instanceof TypeError
+            ? "Cannot reach the app server. Is python app.py still running?"
+            : err.message;
+        showStatus(message, true);
     });
+}
+
+// =======================
+// DISPLAY HELPERS
+// =======================
+function escapeHtml(value) {
+    const div = document.createElement("div");
+    div.textContent = String(value);
+    return div.innerHTML;
+}
+
+function capitalize(text) {
+    return text.charAt(0).toUpperCase() + text.slice(1);
+}
+
+function showStatus(message, isError = false) {
+    const card = document.getElementById("currentWeather");
+    card.innerHTML = `<p class="${isError ? "status error" : "status"}">${escapeHtml(message)}</p>`;
+    if (isError) {
+        document.getElementById("forecast").innerHTML = "";
+    }
 }
 
 // =======================
@@ -110,11 +149,12 @@ function fetchWeather(payload) {
 function displayCurrentWeather(current) {
 
     document.getElementById("currentWeather").innerHTML = `
-        <h2>${current.city}</h2>
-        <div class="temp-glow">${current.temp}°C</div>
-        <p>${current.description}</p>
-        <p>Humidity: ${current.humidity}%</p>
-        <p>Wind Speed: ${current.wind} m/s</p>
+        <h2>${escapeHtml(current.city)}</h2>
+        <div class="temp-glow">${escapeHtml(current.temp)}°C</div>
+        <p>${escapeHtml(capitalize(current.description))}</p>
+        <p>Feels like: ${escapeHtml(current.feels_like)}°C</p>
+        <p>Humidity: ${escapeHtml(current.humidity)}%</p>
+        <p>Wind Speed: ${escapeHtml(current.wind)} m/s</p>
     `;
 }
 
@@ -124,21 +164,20 @@ function displayCurrentWeather(current) {
 function displayForecast(daily) {
 
     const forecastDiv = document.getElementById("forecast");
-    forecastDiv.innerHTML = "";
 
-    daily.forEach(day => {
-
+    forecastDiv.innerHTML = daily.map(day => {
         const parts = day.date.split("-");
         const formattedDate = `${parts[2]}/${parts[1]}/${parts[0]}`;
 
-        forecastDiv.innerHTML += `
+        return `
             <div class="forecast-card">
-                <h4>${formattedDate}</h4>
-                <p>${day.min}°C - ${day.max}°C</p>
-                <p>Rain: ${day.rain}%</p>
+                <h4>${escapeHtml(day.weekday)} ${escapeHtml(formattedDate)}</h4>
+                <p>${escapeHtml(day.min)}°C - ${escapeHtml(day.max)}°C</p>
+                <p>${escapeHtml(capitalize(day.description))}</p>
+                <p>Rain chance: ${escapeHtml(day.rain)}%</p>
             </div>
         `;
-    });
+    }).join("");
 }
 
 // =======================
@@ -153,58 +192,63 @@ function autoScroll() {
 // CHATBOT
 // =======================
 function toggleChat() {
-    document.getElementById("chatBox").classList.toggle("hidden");
+    const chatBox = document.getElementById("chatBox");
+    chatBox.classList.toggle("hidden");
+
+    if (!chatBox.classList.contains("hidden")) {
+        if (!document.getElementById("chatMessages").children.length) {
+            appendMessage("bot", "Hi! Search for a city or click the map, then ask me about its weather.");
+        }
+        document.getElementById("chatInput").focus();
+    }
 }
+
+let chatBusy = false;
 
 function sendMessage() {
 
     const input = document.getElementById("chatInput");
     const message = input.value.trim();
-    if (!message) return;
+    if (!message || chatBusy) return;
 
     appendMessage("user", message);
+    input.value = "";
+
+    if (!currentLocation) {
+        appendMessage("bot", "Please search for a city or click on the map first.");
+        return;
+    }
+
+    chatBusy = true;
+    const sendButton = document.getElementById("chatSend");
+    sendButton.disabled = true;
+    const typing = appendMessage("bot", "Thinking…");
+    typing.classList.add("typing");
 
     fetch("/chat", {
         method: "POST",
         headers: {"Content-Type": "application/json"},
-        body: JSON.stringify({ message: message })
+        body: JSON.stringify({ message: message, location: currentLocation })
     })
-    .then(res => {
-        if (!res.ok) throw new Error("Chat failed");
-        return res.json();
+    .then(async res => {
+        const data = await readJson(res);
+        if (!res.ok || !data.reply) throw new Error("Chat failed");
+        return data;
     })
     .then(data => {
-
+        typing.remove();
         appendMessage("bot", data.reply);
-
-        // 🔥 If backend says city changed → update map + weather
-        if (data.city_update) {
-            searchCityFromChat(data.city_update);
-        }
     })
     .catch(err => {
         console.error("Chat error:", err);
-        appendMessage("bot", "Something went wrong.");
+        typing.remove();
+        appendMessage("bot", "Something went wrong. Please try again.");
+    })
+    .finally(() => {
+        chatBusy = false;
+        sendButton.disabled = false;
+        input.focus();
     });
-
-    input.value = "";
-}
-
-// =======================
-// CHAT-BASED CITY UPDATE
-// =======================
-function searchCityFromChat(city) {
-
-    fetchWeather({ city: city });
-
-    fetch(`https://api.openweathermap.org/geo/1.0/direct?q=${city}&limit=1&appid=${API_KEY}`)
-        .then(res => res.json())
-        .then(data => {
-            if (data && data.length > 0) {
-                setMarker(data[0].lat, data[0].lon);
-            }
-        })
-        .catch(err => console.error("Chat geocode error:", err));
 }
 
 // =======================
@@ -221,4 +265,5 @@ function appendMessage(type, message) {
 
     chatMessages.appendChild(msgDiv);
     chatMessages.scrollTop = chatMessages.scrollHeight;
+    return msgDiv;
 }
