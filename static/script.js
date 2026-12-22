@@ -4,291 +4,21 @@
 let currentLocation = null;   // { lat, lon, name } of the place on screen
 let latestRequestId = 0;      // ignores slow responses from older searches
 
-const WORLD_VIEW = { center: [20, 10], zoom: 2 };
-const mapElement = document.getElementById('map');
-const WEATHER_LAYERS_ENABLED = mapElement.dataset.layers === 'on';
-
-let map = L.map('map', { worldCopyJump: true, minZoom: 2 }).setView(WORLD_VIEW.center, WORLD_VIEW.zoom);
-
-// English map tiles (Esri Light Gray, no key needed): the base map without labels,
-// weather layers on top of it, then the English place names on top again so they
-// stay readable. (CARTO's free tiles now need an API key and only show a watermark.)
-const ESRI_URL = 'https://server.arcgisonline.com/ArcGIS/rest/services/Canvas';
-
-L.tileLayer(`${ESRI_URL}/World_Light_Gray_Base/MapServer/tile/{z}/{y}/{x}`, {
-    attribution: 'Base map &copy; <a href="https://www.esri.com">Esri</a> &mdash; Esri, HERE, Garmin, &copy; OpenStreetMap contributors',
-    maxNativeZoom: 16,
-    maxZoom: 19
-}).addTo(map);
-
-map.createPane('labels');
-map.getPane('labels').style.zIndex = 450;
-map.getPane('labels').style.pointerEvents = 'none';
-L.tileLayer(`${ESRI_URL}/World_Light_Gray_Reference/MapServer/tile/{z}/{y}/{x}`, {
-    pane: 'labels',
-    maxNativeZoom: 16,
-    maxZoom: 19
-}).addTo(map);
-
-let marker;
-
-// =======================
-// GLOBAL MAP: WEATHER LAYERS
-// =======================
-// Tiles come from OpenWeather through the Flask server (/tiles/...), so the key stays secret.
-const OVERLAYS = {
-    temp:   { label: "🌡️ Temperature", legend: "Temperature (°C)",
-              stops: [[-40, "#821692"], [-20, "#208cec"], [0, "#23dddd"], [10, "#c2ff28"], [20, "#fff028"], [30, "#fc8014"]] },
-    rain:   { label: "🌧️ Rain", legend: "Rain (mm/h)",
-              stops: [[0, "rgba(120,120,190,0.15)"], [1, "#6e6ecd"], [10, "#5050e1"], [50, "#2828f0"], [140, "#1414ff"]] },
-    clouds: { label: "☁️ Clouds", legend: "Cloud cover (%)",
-              stops: [[0, "rgba(255,255,255,0.15)"], [50, "rgba(225,225,245,0.7)"], [100, "#d8d8f0"]] },
-    wind:   { label: "💨 Wind", legend: "Wind speed (m/s)",
-              stops: [[1, "rgba(238,206,206,0.2)"], [5, "#eecece"], [15, "#b364bc"], [25, "#744cac"], [50, "#3f213b"]] }
-};
-
-let activeOverlay = null;
-let overlayLayer = null;
-let overlayErrors = 0;
-
-function setOverlay(id) {
-    if (overlayLayer) {
-        map.removeLayer(overlayLayer);
-        overlayLayer = null;
-    }
-    activeOverlay = id || null;
-    overlayErrors = 0;
-    setMapNote("");
-
-    if (activeOverlay) {
-        overlayLayer = L.tileLayer(`/tiles/${activeOverlay}/{z}/{x}/{y}.png`, {
-            opacity: 0.8,
-            maxNativeZoom: 6,   // fewer weather requests; tiles are scaled when zoomed in further
-            maxZoom: 19,
-            zIndex: 5,
-            attribution: 'Weather layers &copy; <a href="https://openweathermap.org">OpenWeather</a>'
-        });
-        overlayLayer.on('tileerror', () => {
-            overlayErrors += 1;
-            if (overlayErrors === 3) {
-                setMapNote("Weather layer unavailable right now (check the OpenWeather key).");
-            }
-        });
-        overlayLayer.addTo(map);
-    }
-
-    document.querySelectorAll('.layer-btn').forEach(btn => {
-        btn.classList.toggle('active', (btn.dataset.layer || null) === activeOverlay);
-    });
-    renderLegend();
-}
-
-function renderLegend() {
-    const legend = document.getElementById('mapLegend');
-    if (!legend) return;
-    const overlay = activeOverlay && OVERLAYS[activeOverlay];
-    if (!overlay) {
-        legend.style.display = 'none';
-        return;
-    }
-    const colors = overlay.stops.map(s => s[1]).join(', ');
-    legend.style.display = 'block';
-    legend.innerHTML = `
-        <div class="legend-title">${escapeHtml(overlay.legend)}</div>
-        <div class="legend-bar" style="background: linear-gradient(to right, ${colors})"></div>
-        <div class="legend-labels">${overlay.stops.map(s => `<span>${s[0]}</span>`).join('')}</div>
-    `;
-}
-
-function setMapNote(text) {
-    const note = document.getElementById('mapPanelNote');
-    if (note) {
-        note.textContent = text;
-        note.style.display = text ? 'block' : 'none';
-    }
-}
-
-// =======================
-// GLOBAL MAP: CONTROL PANEL + LEGEND
-// =======================
-const GlobalMapPanel = L.Control.extend({
-    options: { position: 'topright' },
-    onAdd: function () {
-        const div = L.DomUtil.create('div', 'map-panel');
-        const layerButtons = WEATHER_LAYERS_ENABLED
-            ? `<div class="map-panel-layers">
-                   <button type="button" class="layer-btn" data-layer="">Off</button>
-                   ${Object.entries(OVERLAYS).map(([id, o]) =>
-                       `<button type="button" class="layer-btn" data-layer="${id}">${o.label}</button>`).join('')}
-               </div>`
-            : `<div class="map-panel-note" style="display:block">Add OPENWEATHER_API_KEY to .env to see weather layers.</div>`;
-
-        div.innerHTML = `
-            <button type="button" class="map-panel-title" aria-expanded="true">
-                🌍 Weather layers <span class="map-panel-chevron">▾</span>
-            </button>
-            <div class="map-panel-body">
-                ${layerButtons}
-                <label class="map-panel-check">
-                    <input type="checkbox" id="cityTempsToggle" checked> 🏙️ City temperatures
-                </label>
-                <button type="button" class="map-panel-world" id="worldViewBtn">🌐 World view</button>
-            </div>
-            <div class="map-panel-note" id="mapPanelNote"></div>
-        `;
-
-        // Collapsible, and collapsed from the start on small screens so the map stays visible.
-        const title = div.querySelector('.map-panel-title');
-        const setCollapsed = collapsed => {
-            div.classList.toggle('collapsed', collapsed);
-            title.setAttribute('aria-expanded', String(!collapsed));
-        };
-        title.addEventListener('click', () => setCollapsed(!div.classList.contains('collapsed')));
-        setCollapsed(mapElement.clientWidth < 700);
-
-        div.querySelectorAll('.layer-btn').forEach(btn => {
-            btn.addEventListener('click', () => setOverlay(btn.dataset.layer));
-        });
-        div.querySelector('#cityTempsToggle').addEventListener('change', e => {
-            if (e.target.checked) {
-                cityLayer.addTo(map);
-                declutterCities();
-            } else {
-                map.removeLayer(cityLayer);
-            }
-        });
-        div.querySelector('#worldViewBtn').addEventListener('click', () => {
-            moveMap(WORLD_VIEW.center, WORLD_VIEW.zoom);
-        });
-
-        L.DomEvent.disableClickPropagation(div);
-        L.DomEvent.disableScrollPropagation(div);
-        return div;
+// The map itself (street or satellite map and the pin) is built by map-core.js,
+// which the World Map page (/map) shares.
+const weatherMap = createWeatherMap("map", {
+    focusZoom: 12,
+    onMapClick: (lat, lon) => {
+        // The map zooms in on the clicked spot, so name it as seen up close
+        // (the zoom decides how detailed the name is: city, town or street)
+        const zoom = Math.max(weatherMap.map.getZoom(), 13);
+        setMarker(lat, lon, true, 13);
+        fetchWeather({ lat: lat, lon: lon, zoom: zoom });
     }
 });
 
-const LegendControl = L.Control.extend({
-    options: { position: 'bottomleft' },
-    onAdd: function () {
-        const div = L.DomUtil.create('div', 'map-legend');
-        div.id = 'mapLegend';
-        L.DomEvent.disableClickPropagation(div);
-        return div;
-    }
-});
-
-new GlobalMapPanel().addTo(map);
-new LegendControl().addTo(map);
-
-// =======================
-// GLOBAL MAP: LIVE CITY TEMPERATURES
-// =======================
-const cityLayer = L.layerGroup().addTo(map);
-let cityMarkers = [];  // in priority order (biggest cities first)
-
-function weatherEmoji(code, isDay) {
-    if (code === 0) return isDay ? "☀️" : "🌙";
-    if (code === 1 || code === 2) return isDay ? "🌤️" : "☁️";
-    if (code === 3) return "☁️";
-    if (code === 45 || code === 48) return "🌫️";
-    if (code >= 51 && code <= 67) return "🌧️";
-    if (code >= 71 && code <= 77) return "❄️";
-    if (code >= 80 && code <= 82) return "🌦️";
-    if (code === 85 || code === 86) return "🌨️";
-    if (code >= 95) return "⛈️";
-    return "🌡️";
-}
-
-function tempColor(t) {
-    const scale = [[-20, "#7aa6ff"], [0, "#9bdcff"], [10, "#b9f0b0"], [20, "#ffe680"], [28, "#ffb366"], [35, "#ff7a7a"]];
-    let color = scale[0][1];
-    for (const [limit, c] of scale) {
-        if (t >= limit) color = c;
-    }
-    return color;
-}
-
-// Hide city labels that would overlap a bigger city's label at the current zoom.
-function declutterCities() {
-    if (!map.hasLayer(cityLayer)) return;
-    const placed = [];
-    cityMarkers.forEach(m => {
-        const p = map.latLngToContainerPoint(m.getLatLng());
-        const box = { x1: p.x - 30, x2: p.x + 30, y1: p.y - 12, y2: p.y + 12 };
-        const overlaps = placed.some(b => !(box.x2 < b.x1 || box.x1 > b.x2 || box.y2 < b.y1 || box.y1 > b.y2));
-        if (overlaps) {
-            cityLayer.removeLayer(m);
-        } else {
-            placed.push(box);
-            cityLayer.addLayer(m);
-        }
-    });
-}
-
-async function loadWorldCities() {
-    try {
-        const res = await fetch("/world");
-        const data = await readJson(res);
-        if (!res.ok || !Array.isArray(data.cities)) throw new Error(data.error || "World data unavailable");
-
-        cityLayer.clearLayers();
-        cityMarkers = data.cities.map(c => {
-            const icon = L.divIcon({
-                className: 'city-temp-icon',
-                html: `<div class="city-temp" style="background:${tempColor(c.temp)}">${weatherEmoji(c.code, c.is_day)} ${escapeHtml(c.temp)}°</div>`,
-                iconSize: null
-            });
-            const m = L.marker([c.lat, c.lon], { icon: icon, riseOnHover: true, keyboard: true, title: `${c.name}, ${c.country}` });
-            m.bindTooltip(
-                `<strong>${escapeHtml(c.name)}, ${escapeHtml(c.country)}</strong><br>` +
-                `${escapeHtml(c.temp)}°C, ${escapeHtml(c.description)}<br>Wind ${escapeHtml(c.wind)} m/s`,
-                { direction: 'top', offset: [0, -14] }
-            );
-            m.on('click', () => {
-                document.getElementById("cityInput").value = c.name;
-                fetchWeather({ city: `${c.name},${c.country}` });
-            });
-            return m;
-        });
-        declutterCities();
-    } catch (err) {
-        console.error("World cities error:", err);
-        setMapNote("City temperatures unavailable right now.");
-    }
-}
-
-map.on('zoomend', declutterCities);
-if (WEATHER_LAYERS_ENABLED) setOverlay('temp');
-loadWorldCities();
-setInterval(loadWorldCities, 15 * 60 * 1000);
-
-// =======================
-// MAP CLICK
-// =======================
-map.on('click', function(e) {
-    // wrap() keeps longitude in -180..180 even after panning around the globe
-    const point = e.latlng.wrap();
-    setMarker(point.lat, point.lng);
-    fetchWeather({ lat: point.lat, lon: point.lng });
-});
-
-// Leaflet ignores a new zoom while a zoom animation is still running,
-// so wait for it to finish first (e.g. clicking "World view" mid-zoom).
-function moveMap(center, zoom) {
-    const go = () => map.setView(center, zoom === undefined ? Math.max(map.getZoom(), 8) : zoom);
-    if (map._animatingZoom) {
-        map.once('zoomend', go);
-    } else {
-        go();
-    }
-}
-
-function setMarker(lat, lon, recenter = true) {
-    if (marker) map.removeLayer(marker);
-    marker = L.marker([lat, lon]).addTo(map);
-    if (recenter) {
-        moveMap([lat, lon]);
-    }
+function setMarker(lat, lon, recenter = true, zoom) {
+    weatherMap.setMarker(lat, lon, recenter, zoom);
 }
 
 // =======================
@@ -326,14 +56,6 @@ document.addEventListener("DOMContentLoaded", function () {
 // =======================
 // FETCH WEATHER
 // =======================
-async function readJson(res) {
-    try {
-        return await res.json();
-    } catch {
-        return {};
-    }
-}
-
 function fetchWeather(payload) {
 
     const requestId = ++latestRequestId;
@@ -362,7 +84,7 @@ function fetchWeather(payload) {
         };
         updateChatLocation(previousName);
 
-        // City searches move the map; map clicks keep the marker where it was clicked.
+        // City searches zoom the map in on the city; map clicks already did.
         if (payload.city) {
             setMarker(data.current.lat, data.current.lon);
         }
@@ -385,16 +107,6 @@ function fetchWeather(payload) {
 // =======================
 // DISPLAY HELPERS
 // =======================
-function escapeHtml(value) {
-    const div = document.createElement("div");
-    div.textContent = String(value);
-    return div.innerHTML;
-}
-
-function capitalize(text) {
-    return text.charAt(0).toUpperCase() + text.slice(1);
-}
-
 function showStatus(message, isError = false) {
     const card = document.getElementById("currentWeather");
     card.innerHTML = `<p class="${isError ? "status error" : "status"}">${escapeHtml(message)}</p>`;
@@ -415,9 +127,14 @@ function displayCurrentWeather(current, meta = {}) {
         ? `<p class="source-note">Weather data: ${escapeHtml(meta.source)}${meta.notice ? ` · ${escapeHtml(meta.notice)}` : ""}</p>`
         : "";
 
+    const placeArea = meta.place && meta.place.area
+        ? `<p class="place-area">${escapeHtml(meta.place.area)}</p>`
+        : "";
+
     document.getElementById("currentWeather").innerHTML = `
         ${matchedNote}
         <h2>${escapeHtml(current.city)}</h2>
+        ${placeArea}
         <div class="temp-glow">${escapeHtml(current.temp)}°C</div>
         <p>${escapeHtml(capitalize(current.description))}</p>
         <p>Feels like: ${escapeHtml(current.feels_like)}°C</p>
@@ -648,3 +365,27 @@ function appendMessage(type, message, options = {}) {
     chatMessages.scrollTop = chatMessages.scrollHeight;
     return msgDiv;
 }
+
+// =======================
+// OPENED FROM THE WORLD MAP PAGE
+// =======================
+// /?city=Tokyo,JP or /?lat=..&lon=.. loads that place; &chat=1 also opens Weather Buddy.
+(function openFromLink() {
+    const params = new URLSearchParams(window.location.search);
+    const city = (params.get("city") || "").trim().slice(0, 100);
+    const lat = parseFloat(params.get("lat"));
+    const lon = parseFloat(params.get("lon"));
+    const zoom = parseFloat(params.get("zoom"));
+
+    if (city) {
+        document.getElementById("cityInput").value = city;
+        fetchWeather({ city: city });
+    } else if (Number.isFinite(lat) && Number.isFinite(lon) && Math.abs(lat) <= 90 && Math.abs(lon) <= 180) {
+        setMarker(lat, lon);
+        fetchWeather({ lat: lat, lon: lon, zoom: Number.isFinite(zoom) ? zoom : weatherMap.map.getZoom() });
+    } else {
+        return;
+    }
+
+    if (params.get("chat") === "1") openChat();
+})();

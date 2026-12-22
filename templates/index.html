@@ -8,6 +8,10 @@
     <!-- Leaflet is pinned to 1.9.4 so a new major version cannot silently break the map -->
     <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"
           integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin=""/>
+    <!-- MapLibre draws the vector map (with India's official borders) inside Leaflet -->
+    <link rel="stylesheet" href="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.css"
+          integrity="sha384-MinO0mNliZ3vwppuPOUnGa+iq619pfMhLVUXfC4LHwSCvF9H+6P/KO4Q7qBOYV5V" crossorigin=""/>
+    <link rel="stylesheet" href="{{ url_for('static', filename='map-core.css') }}">
     <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
 </head>
 <body>
@@ -24,16 +28,16 @@
         </div>
     </div>
 
-    <!-- Global weather map -->
+    <!-- Map -->
     <div class="map-header">
-        <h2>🌍 Global Weather Map</h2>
-        <p>Live weather layers and city temperatures around the world. Click anywhere, or on a city, for its full forecast.</p>
+        <p>Click anywhere on the map to see the weather there.</p>
+        <a class="world-map-link" href="{{ url_for('world_map') }}">Open the World Map</a>
     </div>
-    <div id="map" data-layers="{{ 'on' if map_layers else 'off' }}"></div>
+    <div id="map"></div>
 
     <!-- Weather -->
     <div id="currentWeather" class="card">
-        <p class="status">Search for a city, click anywhere on the map, or pick a city on the global map.</p>
+        <p class="status">Search for a city or click anywhere on the map.</p>
     </div>
 
     <h2>5-Day Forecast</h2>
@@ -63,6 +67,11 @@
 
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"
         integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin=""></script>
+<script src="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js"
+        integrity="sha384-SYKAG6cglRMN0RVvhNeBY0r3FYKNOJtznwA0v7B5Vp9tr31xAHsZC0DqkQ/pZDmj" crossorigin=""></script>
+<script src="https://unpkg.com/@maplibre/maplibre-gl-leaflet@0.1.4/leaflet-maplibre-gl.js"
+        integrity="sha384-tXYNKOHx4T02jMP7YYCtBxPIv1B5gaA5mcVPBzqMp6d7VzWzxJgI2aWF/nJLrQdS" crossorigin=""></script>
+<script src="{{ url_for('static', filename='map-core.js') }}"></script>
 <script src="{{ url_for('static', filename='script.js') }}"></script>
 
 </body>

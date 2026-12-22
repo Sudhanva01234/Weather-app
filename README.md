@@ -6,13 +6,22 @@ The application allows users to search for weather by city or by clicking direct
 
 ## Features
 
-- **Global weather map** (opens on the whole world):
-  - Live worldwide weather layers: temperature, rain, clouds and wind (OpenWeather maps, with a colour legend)
-  - Live temperatures for 47 major cities; labels hide automatically when they would overlap and appear as you zoom in
-  - Click a city's label (or anywhere) for its full forecast; "World view" zooms back out
-  - English place names on an Esri light-grey base map; the OpenWeather key never reaches the browser (tiles go through the Flask server and are cached)
+- **World Map** (open it from the main page or at `/map`):
+  - Four map views, like Google Maps: open **Layers** in the bottom-left corner to pick
+    - **Map**: streets, roads and English place names at every zoom level
+    - **Satellite**: real photos with roads and place names on top
+    - **Aerial**: clean photos with no labels
+    - **Terrain**: mountains, hills and valleys with shading
+  - Each choice shows a small preview of the area you are looking at, and the app remembers your choice
+  - **India's official borders** in every view, as on the Survey of India map: the whole of Jammu & Kashmir and Ladakh (including Gilgit-Baltistan, Muzaffarabad, Aksai Chin and the Shaksgam valley) is inside India, and the Line of Control and Line of Actual Control are not drawn
+  - Nothing is drawn on the map until you click. Click anywhere and a pin drops, the map zooms in on that spot, and the name of that place and its weather appear below the map: a city at world view, a town or neighbourhood when you zoom in (e.g. "Vengal Rao Nagar, Hyderabad, Telangana, India"), or the sea or ocean if you click water
+  - Searching a city or using your location also zooms the map in on it
+  - Below the map: current conditions, feels like, humidity, wind, cloud cover, visibility, sunrise/sunset and a 5-day forecast, with links to open the place in the main app or ask Weather Buddy
+  - **Photos of the area** and a short **About** text from Wikipedia: the place itself first, then the best-known places within 10 km, each with its distance, the photographer and the licence (in Jammu & Kashmir and Ladakh, photos only)
+  - Search any city, or use your location
+  - Works on phones
 - Search weather by city name; nicknames and typos are handled (e.g. "Vizag" finds Visakhapatnam, the AI fixes "Hydrabad")
-- Click on the map to fetch weather by coordinates
+- Click on the map to get the weather and the name of the place you clicked
 - View current weather details (temperature, feels like, humidity, wind speed, condition)
 - 5-day forecast (the limit of OpenWeather's free forecast API), grouped by the location's local date
 - Real-time data from OpenWeather with your key; if the key is missing or not active yet, the app automatically uses Open-Meteo (free, no key) so it keeps working
@@ -28,8 +37,9 @@ The application allows users to search for weather by city or by clicking direct
 ## Tech Stack
 
 - **Backend:** Python, Flask
-- **APIs:** OpenWeather API (weather + map layers), Google Gemini API, Open-Meteo (city temperatures + backup, no key)
-- **Frontend:** HTML, CSS, JavaScript, Leaflet.js, Esri base map
+- **APIs:** OpenWeather API, Google Gemini API, Open-Meteo (backup, no key), OpenStreetMap Nominatim (place names, no key), Wikipedia and Wikimedia Commons (photos and place info, no key)
+- **Frontend:** HTML, CSS, JavaScript, Leaflet.js, MapLibre GL (with the maplibre-gl-leaflet bridge)
+- **Maps (no key):** OpenFreeMap (Map and Terrain, OpenStreetMap data), Esri World Imagery (Satellite and Aerial photos), Esri World Hillshade (Terrain shading)
 - **Version Control:** Git
 
 ## Installation (Windows)
@@ -89,11 +99,14 @@ Weather-app/
 ├── .env            (your keys, not committed)
 │
 ├── templates/
-│   └── index.html
+│   ├── index.html      (main page)
+│   └── map.html        (World Map)
 │
 └── static/
-    ├── style.css
-    └── script.js
+    ├── style.css, script.js          (main page)
+    ├── worldmap.css, worldmap.js     (World Map page)
+    ├── map-core.css, map-core.js     (the map both pages share: views, pin, borders)
+    └── india-border.json             (India's official border)
 ```
 
 ## Notes
@@ -101,6 +114,9 @@ Weather-app/
 - API keys are stored only in the `.env` file and used by the Flask backend; they are never sent to the browser.
 - The chatbot uses live weather context for the place shown on the page to generate responses.
 - Open-Meteo is free for non-commercial use (https://open-meteo.com).
+- Place names come from OpenStreetMap's Nominatim service, which allows light use (the app sends at most one request a second and remembers answers). The spot you click is sent to it to look up the name.
+- Photos and the About text come from Wikipedia and Wikimedia Commons. The spot you click and its name are sent to Wikipedia to find them; answers are remembered for 12 hours. Each photo is shown with its photographer and licence and links to its Commons page.
+- India's border (`static/india-border.json`) is the Survey of India outline published by [DataMeet](https://github.com/datameet/maps) (`Country/india-soi.geojson`, CC BY-SA 2.5 / ODbL), simplified. In the Sundarbans, where that file's outline follows creeks, the settled India–Bangladesh border river is taken from OpenStreetMap, and so are the short stretches where two neighbours' border (such as Nepal–China) meets India's. The map's own border lines inside or along India's outline are hidden, and India's border is drawn from this file instead.
 - The application is designed to be modular and easily extendable.
 
 ## License
