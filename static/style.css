@@ -96,6 +96,7 @@ h1 {
 
 .search-box input {
     flex: 1;
+    min-width: 0;   /* let it shrink on phones so the button stays inside */
     border: none;
     background: transparent;
     padding: 15px 20px;
@@ -220,7 +221,12 @@ h2 {
     }
 
     .search-box {
-        width: 95%;
+        width: 100%;
+        padding: 8px;
+    }
+
+    .search-box button {
+        padding: 14px 22px;
     }
 }
 .chat-btn {
