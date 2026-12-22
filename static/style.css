@@ -126,7 +126,7 @@ h1 {
 
 /* MAP */
 #map {
-    height: 420px;
+    height: 500px;
     width: 100%;
     border-radius: 30px;
     margin-bottom: 40px;
@@ -248,9 +248,9 @@ h2 {
     position: fixed;
     bottom: 110px;
     right: 30px;
-    width: 340px;
+    width: 390px;
     max-width: calc(100vw - 40px);
-    height: 450px;
+    height: 560px;
     max-height: calc(100vh - 140px);
     z-index: 2000; /* stay above the Leaflet map layers */
     border-radius: 25px;
@@ -284,7 +284,9 @@ h2 {
 .message {
     padding: 10px 15px;
     border-radius: 18px;
-    max-width: 75%;
+    max-width: 85%;
+    line-height: 1.45;
+    overflow-wrap: anywhere;
     font-size: 14px;
     animation: fadeIn 0.3s ease;
 }
@@ -353,4 +355,309 @@ h2 {
     border-radius: 18px;
     display: inline-block;
     opacity: 1;
+}
+
+/* ===== Weather Buddy chat extras ===== */
+.chat-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    padding: 14px 18px;
+    background: rgba(0, 0, 0, 0.25);
+}
+
+.chat-title {
+    font-weight: 700;
+    font-size: 16px;
+}
+
+.chat-location {
+    font-size: 12px;
+    opacity: 0.85;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    max-width: 230px;
+}
+
+.chat-clear {
+    border: 1px solid rgba(255, 255, 255, 0.5);
+    background: transparent;
+    color: white;
+    padding: 6px 12px;
+    border-radius: 14px;
+    font-size: 12px;
+    cursor: pointer;
+    flex-shrink: 0;
+}
+
+.chat-clear:hover {
+    background: rgba(255, 255, 255, 0.2);
+}
+
+.message.note {
+    align-self: center;
+    background: rgba(0, 0, 0, 0.25);
+    color: white;
+    font-size: 12px;
+    padding: 5px 12px;
+}
+
+.message.rich p {
+    margin: 0 0 6px;
+}
+
+.message.rich p:last-child {
+    margin-bottom: 0;
+}
+
+.message.rich ul {
+    margin: 2px 0 8px 18px;
+    padding: 0;
+}
+
+.message.rich li {
+    margin: 2px 0;
+}
+
+.chat-suggestions {
+    display: flex;
+    gap: 8px;
+    padding: 8px 15px 0;
+    overflow-x: auto;
+    scrollbar-width: thin;
+}
+
+.suggestion-chip {
+    flex-shrink: 0;
+    border: none;
+    padding: 7px 12px;
+    border-radius: 16px;
+    background: rgba(255, 255, 255, 0.85);
+    color: #4c3c8c;
+    font-size: 12px;
+    font-weight: 600;
+    cursor: pointer;
+    white-space: nowrap;
+}
+
+.suggestion-chip:hover {
+    background: white;
+}
+
+.ask-ai-btn {
+    margin-top: 18px;
+    border: none;
+    padding: 12px 22px;
+    border-radius: 30px;
+    background: linear-gradient(45deg, #ff6ec4, #7873f5);
+    color: white;
+    font-weight: 600;
+    font-size: 15px;
+    cursor: pointer;
+    box-shadow: 0 10px 25px rgba(0, 0, 0, 0.25);
+    transition: 0.3s ease;
+}
+
+.ask-ai-btn:hover {
+    transform: scale(1.05);
+}
+
+.matched-note {
+    font-size: 14px;
+    opacity: 0.9;
+    font-style: italic;
+}
+
+.source-note {
+    margin-top: 14px !important;
+    font-size: 12px !important;
+    opacity: 0.8;
+}
+
+/* ===== Global weather map ===== */
+.map-header {
+    text-align: center;
+    margin-bottom: 18px;
+}
+
+.map-header h2 {
+    margin-bottom: 6px;
+}
+
+.map-header p {
+    font-size: 15px;
+    opacity: 0.9;
+}
+
+.map-panel {
+    background: rgba(255, 255, 255, 0.92);
+    color: #2d2550;
+    padding: 10px 12px;
+    border-radius: 16px;
+    box-shadow: 0 8px 20px rgba(0, 0, 0, 0.25);
+    max-width: 230px;
+    font-size: 13px;
+}
+
+.map-panel-title {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    width: 100%;
+    gap: 8px;
+    border: none;
+    background: none;
+    padding: 0;
+    color: inherit;
+    font-weight: 700;
+    font-size: 13px;
+    cursor: pointer;
+    margin-bottom: 8px;
+}
+
+.map-panel-chevron {
+    transition: transform 0.2s ease;
+}
+
+.map-panel.collapsed .map-panel-title {
+    margin-bottom: 0;
+}
+
+.map-panel.collapsed .map-panel-chevron {
+    transform: rotate(-90deg);
+}
+
+.map-panel.collapsed .map-panel-body {
+    display: none;
+}
+
+/* keep the legend above the map credits line */
+#map .leaflet-bottom.leaflet-left {
+    bottom: 24px;
+}
+
+.map-panel-layers {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    margin-bottom: 8px;
+}
+
+.layer-btn {
+    border: 1px solid #d6d0f0;
+    background: white;
+    color: #2d2550;
+    padding: 5px 9px;
+    border-radius: 12px;
+    font-size: 12px;
+    cursor: pointer;
+}
+
+.layer-btn:hover {
+    background: #f1eeff;
+}
+
+.layer-btn.active {
+    background: linear-gradient(45deg, #ff6ec4, #7873f5);
+    color: white;
+    border-color: transparent;
+}
+
+.map-panel-check {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    margin-bottom: 8px;
+    cursor: pointer;
+}
+
+.map-panel-world {
+    width: 100%;
+    border: none;
+    padding: 6px 10px;
+    border-radius: 12px;
+    background: #2d2550;
+    color: white;
+    font-size: 12px;
+    cursor: pointer;
+}
+
+.map-panel-world:hover {
+    background: #4a3f80;
+}
+
+.map-panel-note {
+    display: none;
+    margin-top: 8px;
+    font-size: 12px;
+    color: #b42318;
+}
+
+.map-legend {
+    display: none;
+    background: rgba(255, 255, 255, 0.92);
+    color: #2d2550;
+    padding: 8px 10px;
+    border-radius: 12px;
+    box-shadow: 0 6px 16px rgba(0, 0, 0, 0.2);
+    width: 220px;
+    font-size: 11px;
+}
+
+.legend-title {
+    font-weight: 700;
+    margin-bottom: 5px;
+}
+
+.legend-bar {
+    height: 10px;
+    border-radius: 5px;
+    border: 1px solid rgba(0, 0, 0, 0.1);
+}
+
+.legend-labels {
+    display: flex;
+    justify-content: space-between;
+    margin-top: 3px;
+}
+
+.city-temp-icon {
+    background: transparent;
+    border: none;
+}
+
+.city-temp {
+    transform: translate(-50%, -50%);
+    display: inline-block;
+    white-space: nowrap;
+    padding: 2px 7px;
+    border-radius: 12px;
+    font-size: 12px;
+    font-weight: 700;
+    color: #1f1a33;
+    border: 1px solid rgba(0, 0, 0, 0.15);
+    box-shadow: 0 2px 6px rgba(0, 0, 0, 0.25);
+    cursor: pointer;
+}
+
+.city-temp:hover {
+    outline: 2px solid #7873f5;
+}
+
+@media (max-width: 768px) {
+    #map {
+        height: 420px;
+    }
+
+    .map-panel {
+        max-width: 170px;
+        padding: 8px;
+        font-size: 12px;
+    }
+
+    .map-legend {
+        width: 160px;
+    }
 }

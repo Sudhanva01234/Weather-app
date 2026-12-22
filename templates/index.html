@@ -24,12 +24,16 @@
         </div>
     </div>
 
-    <!-- Map -->
-    <div id="map"></div>
+    <!-- Global weather map -->
+    <div class="map-header">
+        <h2>🌍 Global Weather Map</h2>
+        <p>Live weather layers and city temperatures around the world. Click anywhere, or on a city, for its full forecast.</p>
+    </div>
+    <div id="map" data-layers="{{ 'on' if map_layers else 'off' }}"></div>
 
     <!-- Weather -->
     <div id="currentWeather" class="card">
-        <p class="status">Search for a city or click anywhere on the map.</p>
+        <p class="status">Search for a city, click anywhere on the map, or pick a city on the global map.</p>
     </div>
 
     <h2>5-Day Forecast</h2>
@@ -42,9 +46,17 @@
 
 <!-- Chat Box -->
 <div id="chatBox" class="chat-box hidden">
+    <div class="chat-header">
+        <div>
+            <div class="chat-title">🌦️ Weather Buddy</div>
+            <div id="chatLocation" class="chat-location">No place selected yet</div>
+        </div>
+        <button type="button" class="chat-clear" onclick="clearChat()" title="Start a new chat">New chat</button>
+    </div>
     <div id="chatMessages" class="chat-messages"></div>
+    <div id="chatSuggestions" class="chat-suggestions"></div>
     <div class="chat-input-area">
-        <input type="text" id="chatInput" placeholder="Ask about rain, temperature..." aria-label="Chat message">
+        <input type="text" id="chatInput" placeholder="Ask about clothes, packing, travel..." aria-label="Chat message" maxlength="1500">
         <button type="button" id="chatSend" onclick="sendMessage()">Send</button>
     </div>
 </div>
