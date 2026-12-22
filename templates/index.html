@@ -1,11 +1,18 @@
 <!DOCTYPE html>
-<html>
+<html lang="en">
 <head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Weather Explorer</title>
 
-    <link rel="stylesheet" href="https://unpkg.com/leaflet/dist/leaflet.css"/>
+    <!-- Leaflet is pinned to 1.9.4 so a new major version cannot silently break the map -->
+    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"
+          integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin=""/>
+    <!-- MapLibre draws the vector map (with India's official borders) inside Leaflet -->
+    <link rel="stylesheet" href="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.css"
+          integrity="sha384-MinO0mNliZ3vwppuPOUnGa+iq619pfMhLVUXfC4LHwSCvF9H+6P/KO4Q7qBOYV5V" crossorigin=""/>
+    <link rel="stylesheet" href="{{ url_for('static', filename='map-core.css') }}">
     <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
 </head>
 <body>
 
@@ -16,35 +23,55 @@
     <!-- Search -->
     <div class="search-section">
         <div class="search-box">
-            <input type="text" id="cityInput" placeholder="Search any city...">
-            <button onclick="searchCity()">Search</button>
+            <input type="text" id="cityInput" placeholder="Search any city..." aria-label="City name">
+            <button type="button" onclick="searchCity()">Search</button>
         </div>
     </div>
 
     <!-- Map -->
+    <div class="map-header">
+        <p>Click anywhere on the map to see the weather there.</p>
+        <a class="world-map-link" href="{{ url_for('world_map') }}">Open the World Map</a>
+    </div>
     <div id="map"></div>
 
     <!-- Weather -->
-    <div id="currentWeather" class="card"></div>
+    <div id="currentWeather" class="card">
+        <p class="status">Search for a city or click anywhere on the map.</p>
+    </div>
 
-    <h2>7-Day Forecast</h2>
+    <h2 id="forecastTitle">7-Day Forecast</h2>
     <div id="forecast" class="forecast-container"></div>
 
 </div>
 
 <!-- Chat Button -->
-<button class="chat-btn" onclick="toggleChat()">💬</button>
+<button type="button" class="chat-btn" onclick="toggleChat()" aria-label="Open weather chat">💬</button>
 
 <!-- Chat Box -->
 <div id="chatBox" class="chat-box hidden">
+    <div class="chat-header">
+        <div>
+            <div class="chat-title">🌦️ Weather Buddy</div>
+            <div id="chatLocation" class="chat-location">No place selected yet</div>
+        </div>
+        <button type="button" class="chat-clear" onclick="clearChat()" title="Start a new chat">New chat</button>
+    </div>
     <div id="chatMessages" class="chat-messages"></div>
+    <div id="chatSuggestions" class="chat-suggestions"></div>
     <div class="chat-input-area">
-        <input type="text" id="chatInput" placeholder="Ask about rain, temperature...">
-        <button onclick="sendMessage()">Send</button>
+        <input type="text" id="chatInput" placeholder="Ask about clothes, packing, travel..." aria-label="Chat message" maxlength="1500">
+        <button type="button" id="chatSend" onclick="sendMessage()">Send</button>
     </div>
 </div>
 
-<script src="https://unpkg.com/leaflet/dist/leaflet.js"></script>
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"
+        integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin=""></script>
+<script src="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js"
+        integrity="sha384-SYKAG6cglRMN0RVvhNeBY0r3FYKNOJtznwA0v7B5Vp9tr31xAHsZC0DqkQ/pZDmj" crossorigin=""></script>
+<script src="https://unpkg.com/@maplibre/maplibre-gl-leaflet@0.1.4/leaflet-maplibre-gl.js"
+        integrity="sha384-tXYNKOHx4T02jMP7YYCtBxPIv1B5gaA5mcVPBzqMp6d7VzWzxJgI2aWF/nJLrQdS" crossorigin=""></script>
+<script src="{{ url_for('static', filename='map-core.js') }}"></script>
 <script src="{{ url_for('static', filename='script.js') }}"></script>
 
 </body>

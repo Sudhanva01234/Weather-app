@@ -1,0 +1,171 @@
+/* Shared by both pages: the Layers button and view choices, the pin and the zoom buttons */
+
+/* ===== Layers (Map, Satellite, Aerial, Terrain) ===== */
+.map-views {
+    display: flex;
+    align-items: flex-end;
+    gap: 8px;
+    font-family: "Segoe UI", system-ui, -apple-system, Roboto, Arial, sans-serif;
+}
+
+/* on narrow maps the choices open above the button */
+.map-views.narrow {
+    flex-direction: column-reverse;
+    align-items: flex-start;
+}
+
+.map-views button {
+    margin: 0;
+    padding: 0;
+    border: none;
+    background: none;
+    font: inherit;
+    cursor: pointer;
+}
+
+.map-views .views-thumb {
+    display: block;
+    background-color: #e5e7eb;
+    background-position: center;
+    background-size: cover;
+}
+
+.views-toggle {
+    position: relative;
+    display: block;
+    width: 72px;
+    height: 72px;
+    overflow: hidden;
+    border: 2px solid #fff !important;
+    border-radius: 10px;
+    box-shadow: 0 1px 6px rgba(0, 0, 0, 0.3);
+    transition: box-shadow 0.15s ease;
+}
+
+.views-toggle:hover,
+.map-views.open .views-toggle {
+    box-shadow: 0 2px 10px rgba(0, 0, 0, 0.4);
+}
+
+.views-toggle .views-thumb {
+    position: absolute;
+    inset: 0;
+}
+
+.views-toggle-label {
+    position: absolute;
+    right: 0;
+    bottom: 0;
+    left: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 4px;
+    padding: 14px 0 5px;
+    background: linear-gradient(transparent, rgba(0, 0, 0, 0.65));
+    color: #fff;
+    font-size: 12px;
+    font-weight: 600;
+}
+
+.views-tray {
+    display: flex;
+    gap: 4px;
+    padding: 8px;
+    border-radius: 10px;
+    background: #fff;
+    box-shadow: 0 2px 10px rgba(0, 0, 0, 0.25);
+    animation: views-open 0.15s ease-out;
+}
+
+.views-tray[hidden] {
+    display: none;
+}
+
+@keyframes views-open {
+    from { opacity: 0; transform: translateX(-6px); }
+    to { opacity: 1; transform: none; }
+}
+
+.map-views.narrow .views-tray {
+    animation-name: views-open-up;
+}
+
+@keyframes views-open-up {
+    from { opacity: 0; transform: translateY(6px); }
+    to { opacity: 1; transform: none; }
+}
+
+.views-option {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 5px;
+    width: 64px;
+    padding: 4px 0 !important;
+    border-radius: 8px;
+    color: #4b5563;
+    font-size: 12px;
+}
+
+.views-option:hover {
+    background: #f3f4f6 !important;
+}
+
+.views-option .views-thumb {
+    width: 52px;
+    height: 52px;
+    border: 2px solid transparent;
+    border-radius: 8px;
+    box-shadow: 0 0 0 1px #d1d5db;
+}
+
+.views-option.active {
+    color: #1d4ed8;
+    font-weight: 600;
+}
+
+.views-option.active .views-thumb {
+    border-color: #2563eb;
+    box-shadow: none;
+}
+
+.map-views button:focus-visible {
+    outline: 2px solid #2563eb;
+    outline-offset: 2px;
+}
+
+.map-pin {
+    background: none;
+    border: none;
+}
+
+.map-pin svg {
+    display: block;
+    filter: drop-shadow(0 2px 3px rgba(0, 0, 0, 0.35));
+    animation: pin-drop 0.25s ease-out;
+}
+
+.map-pin path {
+    fill: #2563eb;
+}
+
+.map-pin circle {
+    fill: #fff;
+}
+
+@keyframes pin-drop {
+    from { opacity: 0; transform: translateY(-8px); }
+    to { opacity: 1; transform: none; }
+}
+
+.weather-map .leaflet-bar {
+    overflow: hidden;
+    border: none;
+    border-radius: 8px;
+    box-shadow: 0 1px 4px rgba(0, 0, 0, 0.25);
+}
+
+.weather-map .leaflet-bar a {
+    color: #374151;
+}

@@ -96,6 +96,7 @@ h1 {
 
 .search-box input {
     flex: 1;
+    min-width: 0;   /* let it shrink on phones so the button stays inside */
     border: none;
     background: transparent;
     padding: 15px 20px;
@@ -126,7 +127,7 @@ h1 {
 
 /* MAP */
 #map {
-    height: 420px;
+    height: 500px;
     width: 100%;
     border-radius: 30px;
     margin-bottom: 40px;
@@ -220,7 +221,12 @@ h2 {
     }
 
     .search-box {
-        width: 95%;
+        width: 100%;
+        padding: 8px;
+    }
+
+    .search-box button {
+        padding: 14px 22px;
     }
 }
 .chat-btn {
@@ -237,6 +243,7 @@ h2 {
     cursor: pointer;
     box-shadow: 0 10px 25px rgba(0,0,0,0.3);
     transition: 0.3s;
+    z-index: 2000; /* stay above the Leaflet map layers */
 }
 
 .chat-btn:hover {
@@ -247,8 +254,11 @@ h2 {
     position: fixed;
     bottom: 110px;
     right: 30px;
-    width: 340px;
-    height: 450px;
+    width: 390px;
+    max-width: calc(100vw - 40px);
+    height: 560px;
+    max-height: calc(100vh - 140px);
+    z-index: 2000; /* stay above the Leaflet map layers */
     border-radius: 25px;
     background: rgba(255,255,255,0.15);
     backdrop-filter: blur(30px);
@@ -280,7 +290,9 @@ h2 {
 .message {
     padding: 10px 15px;
     border-radius: 18px;
-    max-width: 75%;
+    max-width: 85%;
+    line-height: 1.45;
+    overflow-wrap: anywhere;
     font-size: 14px;
     animation: fadeIn 0.3s ease;
 }
@@ -324,4 +336,190 @@ h2 {
     background: linear-gradient(45deg, #ff6ec4, #7873f5);
     color: white;
     cursor: pointer;
+}
+
+.chat-input-area button:disabled {
+    opacity: 0.6;
+    cursor: wait;
+}
+
+.message.typing {
+    opacity: 0.7;
+    font-style: italic;
+}
+
+/* Status / error text inside the weather card */
+.card .status {
+    font-size: 17px;
+    opacity: 0.9;
+}
+
+.card .status.error {
+    color: #fff;
+    background: rgba(220, 38, 38, 0.55);
+    padding: 12px 18px;
+    border-radius: 18px;
+    display: inline-block;
+    opacity: 1;
+}
+
+/* ===== Weather Buddy chat extras ===== */
+.chat-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    padding: 14px 18px;
+    background: rgba(0, 0, 0, 0.25);
+}
+
+.chat-title {
+    font-weight: 700;
+    font-size: 16px;
+}
+
+.chat-location {
+    font-size: 12px;
+    opacity: 0.85;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    max-width: 230px;
+}
+
+.chat-clear {
+    border: 1px solid rgba(255, 255, 255, 0.5);
+    background: transparent;
+    color: white;
+    padding: 6px 12px;
+    border-radius: 14px;
+    font-size: 12px;
+    cursor: pointer;
+    flex-shrink: 0;
+}
+
+.chat-clear:hover {
+    background: rgba(255, 255, 255, 0.2);
+}
+
+.message.note {
+    align-self: center;
+    background: rgba(0, 0, 0, 0.25);
+    color: white;
+    font-size: 12px;
+    padding: 5px 12px;
+}
+
+.message.rich p {
+    margin: 0 0 6px;
+}
+
+.message.rich p:last-child {
+    margin-bottom: 0;
+}
+
+.message.rich ul {
+    margin: 2px 0 8px 18px;
+    padding: 0;
+}
+
+.message.rich li {
+    margin: 2px 0;
+}
+
+.chat-suggestions {
+    display: flex;
+    gap: 8px;
+    padding: 8px 15px 0;
+    overflow-x: auto;
+    scrollbar-width: thin;
+}
+
+.suggestion-chip {
+    flex-shrink: 0;
+    border: none;
+    padding: 7px 12px;
+    border-radius: 16px;
+    background: rgba(255, 255, 255, 0.85);
+    color: #4c3c8c;
+    font-size: 12px;
+    font-weight: 600;
+    cursor: pointer;
+    white-space: nowrap;
+}
+
+.suggestion-chip:hover {
+    background: white;
+}
+
+.ask-ai-btn {
+    margin-top: 18px;
+    border: none;
+    padding: 12px 22px;
+    border-radius: 30px;
+    background: linear-gradient(45deg, #ff6ec4, #7873f5);
+    color: white;
+    font-weight: 600;
+    font-size: 15px;
+    cursor: pointer;
+    box-shadow: 0 10px 25px rgba(0, 0, 0, 0.25);
+    transition: 0.3s ease;
+}
+
+.ask-ai-btn:hover {
+    transform: scale(1.05);
+}
+
+.matched-note {
+    font-size: 14px;
+    opacity: 0.9;
+    font-style: italic;
+}
+
+.source-note {
+    margin-top: 14px !important;
+    font-size: 12px !important;
+    opacity: 0.8;
+}
+
+/* ===== Map header ===== */
+.map-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 10px;
+    margin-bottom: 14px;
+}
+
+.map-header p {
+    font-size: 15px;
+    opacity: 0.9;
+}
+
+.card .place-area {
+    margin-top: -4px;
+    font-size: 14px;
+    opacity: 0.9;
+}
+
+.world-map-link {
+    padding: 8px 16px;
+    border: 1px solid rgba(255, 255, 255, 0.6);
+    border-radius: 20px;
+    color: white;
+    font-size: 14px;
+    font-weight: 600;
+    text-decoration: none;
+    transition: background 0.2s ease;
+}
+
+.world-map-link:hover {
+    background: rgba(255, 255, 255, 0.15);
+}
+
+@media (max-width: 768px) {
+    #map {
+        height: 420px;
+    }
 }
