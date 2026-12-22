@@ -152,6 +152,7 @@ function displayForecast(daily) {
 
     const forecastDiv = document.getElementById("forecast");
 
+    document.getElementById("forecastTitle").textContent = `${daily.length}-Day Forecast`;
     forecastDiv.innerHTML = daily.map(day => {
         const parts = day.date.split("-");
         const formattedDate = `${parts[2]}/${parts[1]}/${parts[0]}`;

@@ -16,18 +16,18 @@ The application allows users to search for weather by city or by clicking direct
   - **India's official borders** in every view, as on the Survey of India map: the whole of Jammu & Kashmir and Ladakh (including Gilgit-Baltistan, Muzaffarabad, Aksai Chin and the Shaksgam valley) is inside India, and the Line of Control and Line of Actual Control are not drawn
   - Nothing is drawn on the map until you click. Click anywhere and a pin drops, the map zooms in on that spot, and the name of that place and its weather appear below the map: a city at world view, a town or neighbourhood when you zoom in (e.g. "Vengal Rao Nagar, Hyderabad, Telangana, India"), or the sea or ocean if you click water
   - Searching a city or using your location also zooms the map in on it
-  - Below the map: current conditions, feels like, humidity, wind, cloud cover, visibility, sunrise/sunset and a 5-day forecast, with links to open the place in the main app or ask Weather Buddy
+  - Below the map: current conditions, feels like, humidity, wind, cloud cover, visibility, sunrise/sunset and a 7-day forecast, with links to open the place in the main app or ask Weather Buddy
   - **Photos of the area** and a short **About** text from Wikipedia: the place itself first, then the best-known places within 10 km, each with its distance, the photographer and the licence (in Jammu & Kashmir and Ladakh, photos only)
   - Search any city, or use your location
   - Works on phones
 - Search weather by city name; nicknames and typos are handled (e.g. "Vizag" finds Visakhapatnam, the AI fixes "Hydrabad")
 - Click on the map to get the weather and the name of the place you clicked
 - View current weather details (temperature, feels like, humidity, wind speed, condition)
-- 5-day forecast (the limit of OpenWeather's free forecast API), grouped by the location's local date
+- 7-day forecast, grouped by the location's local date: OpenWeather for the first days (its free forecast covers 5), then Open-Meteo
 - Real-time data from OpenWeather with your key; if the key is missing or not active yet, the app automatically uses Open-Meteo (free, no key) so it keeps working
 - **Weather Buddy** AI travel assistant:
   - Advice on clothes, luggage and packing, mode of transport, and the best days and times for plans
-  - Uses live data: current weather, air quality, sunrise/sunset, and a 5-day forecast broken into morning, afternoon, evening and night
+  - Uses live data: current weather, air quality, sunrise/sunset, and a 7-day forecast broken into morning, afternoon, evening and night
   - Looks up other cities by itself (e.g. "I'm coming from Hyderabad, train or flight?")
   - Remembers the conversation, so follow-up questions work
   - Clear answers in short sections, one-tap suggested questions, and a "New chat" button
@@ -37,7 +37,7 @@ The application allows users to search for weather by city or by clicking direct
 ## Tech Stack
 
 - **Backend:** Python, Flask
-- **APIs:** OpenWeather API, Google Gemini API, Open-Meteo (backup, no key), OpenStreetMap Nominatim (place names, no key), Wikipedia and Wikimedia Commons (photos and place info, no key)
+- **APIs:** OpenWeather API, Google Gemini API, Open-Meteo (later forecast days and backup, no key), OpenStreetMap Nominatim (place names, no key), Wikipedia and Wikimedia Commons (photos and place info, no key)
 - **Frontend:** HTML, CSS, JavaScript, Leaflet.js, MapLibre GL (with the maplibre-gl-leaflet bridge)
 - **Maps (no key):** OpenFreeMap (Map and Terrain, OpenStreetMap data), Esri World Imagery (Satellite and Aerial photos), Esri World Hillshade (Terrain shading)
 - **Version Control:** Git

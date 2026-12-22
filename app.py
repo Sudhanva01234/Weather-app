@@ -7,7 +7,8 @@ import threading
 import time
 from collections import Counter, OrderedDict
 from concurrent.futures import ThreadPoolExecutor
-from datetime import datetime, timezone
+from concurrent.futures import TimeoutError as FutureTimeout
+from datetime import datetime, timedelta, timezone
 from urllib.parse import quote, unquote
 
 import httpx
@@ -55,7 +56,9 @@ REQUEST_TIMEOUT = 10  # seconds, weather requests
 AI_TIMEOUT_MS = 20_000  # per Gemini request
 AI_TIME_BUDGET = 45     # seconds for all model attempts of one AI call
 AI_RETRY_PAUSE = 1.5    # seconds to wait before a second pass when every model was busy
-FORECAST_DAYS = 5
+FORECAST_DAYS = 7
+OPENWEATHER_DAYS = 5    # OpenWeather's free forecast stops here; Open-Meteo adds the rest
+EXTRA_DAYS_TIMEOUT = 5  # seconds to wait for those extra days before showing fewer
 
 MAX_HISTORY = 10        # previous chat messages sent back to the AI
 MAX_MESSAGE_CHARS = 1500
@@ -141,7 +144,7 @@ def part_of_day(hour):
     return "Night"
 
 
-def build_report(name, country, lat, lon, offset, now, entries, source):
+def build_report(name, country, lat, lon, offset, now, entries, source, max_days=FORECAST_DAYS):
     """Turn provider data into the app's format.
 
     now: temp, feels_like, humidity, wind, gust, clouds, visibility_m, description, dt, sunrise, sunset
@@ -169,7 +172,7 @@ def build_report(name, country, lat, lon, offset, now, entries, source):
         part["conditions"].append(entry["description"])
 
     daily = []
-    for date, values in list(days.items())[:FORECAST_DAYS]:
+    for date, values in list(days.items())[:max_days]:
         parts = []
         for part_name, _, _ in PARTS_OF_DAY:
             part = values["parts"].get(part_name)
@@ -257,6 +260,23 @@ def openweather_get(endpoint, params):
     raise WeatherError(f"Weather service error ({response.status_code}). Try again later.", kind="server")
 
 
+_forecast_pool = ThreadPoolExecutor(max_workers=8)
+
+
+def add_later_days(entries, later, offset):
+    """OpenWeather's entries, continued with Open-Meteo's from the first day that
+    OpenWeather doesn't cover to its end (its last day usually stops part-way)."""
+    if not entries:
+        return later
+    last = local_time(entries[-1]["dt"], offset)
+    switch = last.date() if last.hour < 21 else last.date() + timedelta(days=1)
+
+    def day(entry):
+        return local_time(entry["dt"], offset).date()
+
+    return [e for e in entries if day(e) < switch] + [e for e in later if day(e) >= switch]
+
+
 def openweather_weather(params):
     current = openweather_get("weather", params)
     lat = current["coord"]["lat"]
@@ -264,6 +284,7 @@ def openweather_weather(params):
 
     # Ask for the forecast by the resolved coordinates so both calls
     # describe exactly the same place.
+    extra = _forecast_pool.submit(openmeteo_forecast, lat, lon)
     forecast = openweather_get("forecast", {"lat": lat, "lon": lon})
     offset = forecast.get("city", {}).get("timezone", current.get("timezone", 0))
 
@@ -304,12 +325,18 @@ def openweather_weather(params):
         "sunrise": sys_info.get("sunrise"),
         "sunset": sys_info.get("sunset"),
     }
+    days, source = OPENWEATHER_DAYS, "OpenWeather"
+    try:
+        entries = add_later_days(entries, openmeteo_entries(extra.result(timeout=EXTRA_DAYS_TIMEOUT)), offset)
+        days, source = FORECAST_DAYS, "OpenWeather, later days Open-Meteo"
+    except (WeatherError, FutureTimeout, KeyError, IndexError, TypeError, ValueError) as e:
+        print(f"Extra forecast days (Open-Meteo) failed: {e!r} -> showing {OPENWEATHER_DAYS} days")
     return build_report(current.get("name"), sys_info.get("country"), lat, lon,
-                        current.get("timezone", offset), now, entries, "OpenWeather")
+                        current.get("timezone", offset), now, entries, source, days)
 
 
 # =========================
-# OPEN-METEO (free, no API key) - used when OpenWeather is unavailable
+# OPEN-METEO (free, no API key) - the later forecast days, and everything when OpenWeather is unavailable
 # =========================
 WMO_CODES = {
     0: "clear sky", 1: "mainly clear", 2: "partly cloudy", 3: "overcast",
@@ -342,13 +369,8 @@ def openmeteo_geocode(city):
     return best["latitude"], best["longitude"], best.get("name"), best.get("country_code")
 
 
-def openmeteo_weather(params):
-    if "q" in params:
-        lat, lon, name, country = openmeteo_geocode(params["q"])
-    else:
-        lat, lon, name, country = params["lat"], params["lon"], None, None
-
-    data = http_get_json(OPEN_METEO_FORECAST_URL, {
+def openmeteo_forecast(lat, lon):
+    return http_get_json(OPEN_METEO_FORECAST_URL, {
         "latitude": lat,
         "longitude": lon,
         "timezone": "auto",
@@ -361,10 +383,11 @@ def openmeteo_weather(params):
                   "weather_code,wind_speed_10m,wind_gusts_10m",
         "daily": "sunrise,sunset",
     })
-    offset = data.get("utc_offset_seconds", 0)
-    cur = data["current"]
-    hourly = data["hourly"]
 
+
+def openmeteo_entries(data):
+    """The hourly forecast as build_report's entries."""
+    cur, hourly = data["current"], data["hourly"]
     entries = []
     for i, dt in enumerate(hourly["time"]):
         temp = hourly["temperature_2m"][i]
@@ -380,7 +403,19 @@ def openmeteo_weather(params):
             "gust": hourly["wind_gusts_10m"][i],
             "description": wmo(hourly["weather_code"][i]),
         })
+    return entries
 
+
+def openmeteo_weather(params):
+    if "q" in params:
+        lat, lon, name, country = openmeteo_geocode(params["q"])
+    else:
+        lat, lon, name, country = params["lat"], params["lon"], None, None
+
+    data = openmeteo_forecast(lat, lon)
+    offset = data.get("utc_offset_seconds", 0)
+    cur = data["current"]
+    entries = openmeteo_entries(data)
     daily = data.get("daily", {})
     now = {
         "temp": cur["temperature_2m"],
@@ -1163,7 +1198,7 @@ Rules:
 WEATHER_FUNCTION = types.FunctionDeclaration(
     name="get_weather",
     description=(
-        "Get current weather, air quality and the 5-day forecast for another city, "
+        "Get current weather, air quality and the 7-day forecast for another city, "
         "such as the place the user is travelling from or to."
     ),
     parameters=types.Schema(
