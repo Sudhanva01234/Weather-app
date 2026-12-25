@@ -5,6 +5,7 @@ import os
 import re
 import threading
 import time
+import unicodedata
 from collections import Counter, OrderedDict
 from concurrent.futures import ThreadPoolExecutor
 from concurrent.futures import TimeoutError as FutureTimeout
@@ -14,7 +15,7 @@ from urllib.parse import quote, unquote
 import httpx
 import requests
 from dotenv import load_dotenv
-from flask import Flask, jsonify, render_template, request
+from flask import Flask, jsonify, redirect, render_template, request
 from google import genai
 from google.genai import errors as genai_errors
 from google.genai import types
@@ -50,6 +51,7 @@ OPEN_METEO_FORECAST_URL = "https://api.open-meteo.com/v1/forecast"
 OPEN_METEO_GEOCODE_URL = "https://geocoding-api.open-meteo.com/v1/search"
 OPEN_METEO_AIR_URL = "https://air-quality-api.open-meteo.com/v1/air-quality"
 NOMINATIM_REVERSE_URL = "https://nominatim.openstreetmap.org/reverse"
+NOMINATIM_SEARCH_URL = "https://nominatim.openstreetmap.org/search"
 OPENWEATHER_REVERSE_URL = "https://api.openweathermap.org/geo/1.0/reverse"
 
 REQUEST_TIMEOUT = 10  # seconds, weather requests
@@ -58,7 +60,7 @@ AI_TIME_BUDGET = 45     # seconds for all model attempts of one AI call
 AI_RETRY_PAUSE = 1.5    # seconds to wait before a second pass when every model was busy
 FORECAST_DAYS = 7
 OPENWEATHER_DAYS = 5    # OpenWeather's free forecast stops here; Open-Meteo adds the rest
-EXTRA_DAYS_TIMEOUT = 5  # seconds to wait for those extra days before showing fewer
+EXTRA_DAYS_TIMEOUT = 8  # seconds to wait for those extra days before showing fewer
 
 MAX_HISTORY = 10        # previous chat messages sent back to the AI
 MAX_MESSAGE_CHARS = 1500
@@ -88,9 +90,24 @@ class WeatherError(Exception):
         self.kind = kind
 
 
+# Weather requests share open connections: connecting anew each time is several times slower
+_session = requests.Session()
+_session.mount("https://", requests.adapters.HTTPAdapter(pool_maxsize=16))
+
+
+def weather_get(url, params):
+    """GET, tried once more if the connection was dropped (but not after a timeout)."""
+    try:
+        return _session.get(url, params=params, timeout=REQUEST_TIMEOUT)
+    except requests.ConnectionError as e:
+        if isinstance(e, requests.Timeout):
+            raise
+        return _session.get(url, params=params, timeout=REQUEST_TIMEOUT)
+
+
 def http_get_json(url, params):
     try:
-        response = requests.get(url, params=params, timeout=REQUEST_TIMEOUT)
+        response = weather_get(url, params)
     except requests.RequestException:
         raise WeatherError(
             "Could not reach the weather service. Check your internet connection.",
@@ -144,10 +161,45 @@ def part_of_day(hour):
     return "Night"
 
 
+HOUR_STEP = 3 * 3600    # the hourly cards and rain chart use OpenWeather's 3-hour steps
+HOURS_SHOWN = 18        # enough steps to reach the end of tomorrow
+
+
+def compass(degrees):
+    """A wind direction in degrees -> "NE" (where the wind comes from)."""
+    if degrees is None:
+        return None
+    return ["N", "NE", "E", "SE", "S", "SW", "W", "NW"][round(degrees / 45) % 8]
+
+
+def hourly_steps(entries, offset):
+    """The next hours in 3-hour steps. Hourly data is grouped, keeping the highest rain chance."""
+    steps = []
+    for entry in entries:
+        if steps and entry["dt"] - steps[-1]["dt"] < HOUR_STEP:
+            steps[-1]["pop"] = max(steps[-1]["pop"], entry["pop"])
+            continue
+        if len(steps) == HOURS_SHOWN:
+            break
+        steps.append({key: entry[key] for key in ("dt", "temp", "pop", "description")})
+    hours = []
+    for step in steps:
+        moment = local_time(step["dt"], offset)
+        hours.append({
+            "date": moment.date().isoformat(),
+            "time": moment.strftime("%H:%M"),
+            "temp": round(step["temp"]),
+            "rain": round(step["pop"] * 100),
+            "description": step["description"],
+        })
+    return hours
+
+
 def build_report(name, country, lat, lon, offset, now, entries, source, max_days=FORECAST_DAYS):
     """Turn provider data into the app's format.
 
-    now: temp, feels_like, humidity, wind, gust, clouds, visibility_m, description, dt, sunrise, sunset
+    now: temp, feels_like, humidity, wind, gust, clouds, visibility_m, description, dt, sunrise, sunset,
+         wind_deg, pressure
     entries: forecast points with dt, temp, humidity, pop (0-1), precip (mm), wind, gust, description
     """
     days = {}
@@ -217,6 +269,8 @@ def build_report(name, country, lat, lon, offset, now, entries, source, max_days
             "humidity": round(now["humidity"]),
             "wind": round(now["wind"], 1),
             "gust": round(now["gust"], 1) if now.get("gust") is not None else None,
+            "wind_dir": compass(now.get("wind_deg")),
+            "pressure": round(now["pressure"]) if now.get("pressure") is not None else None,
             "clouds": now.get("clouds"),
             "visibility_km": round(now["visibility_m"] / 1000, 1) if now.get("visibility_m") is not None else None,
             "description": now["description"],
@@ -224,7 +278,9 @@ def build_report(name, country, lat, lon, offset, now, entries, source, max_days
             "sunset": clock(now.get("sunset")),
             "local_date": local_now.strftime("%A, %Y-%m-%d"),
             "local_time": local_now.strftime("%H:%M"),
+            "utc_offset": offset,
         },
+        "hourly": hourly_steps(entries, offset),
         "daily": daily,
         "source": source,
     }
@@ -235,11 +291,8 @@ def build_report(name, country, lat, lon, offset, now, entries, source, max_days
 # =========================
 def openweather_get(endpoint, params):
     try:
-        response = requests.get(
-            f"{OPENWEATHER_URL}/{endpoint}",
-            params={**params, "units": "metric", "appid": OPENWEATHER_API_KEY},
-            timeout=REQUEST_TIMEOUT,
-        )
+        response = weather_get(f"{OPENWEATHER_URL}/{endpoint}",
+                               {**params, "units": "metric", "appid": OPENWEATHER_API_KEY})
     except requests.RequestException:
         raise WeatherError(
             "Could not reach the weather service. Check your internet connection.", kind="network"
@@ -306,11 +359,12 @@ def openweather_weather(params):
     wind_now = current.get("wind", {})
     wind_speed = wind_now.get("speed", 0)
     wind_gust = wind_now.get("gust")
+    wind_deg = wind_now.get("deg")
     # Some weather stations send a stuck reading: direction exactly 0 and gusts equal
     # to the wind speed, far above the forecast. Use the forecast's wind instead.
     if (entries and wind_now.get("deg") == 0 and wind_gust == wind_speed
             and wind_speed >= 8 and entries[0]["wind"] < wind_speed / 2):
-        wind_speed, wind_gust = entries[0]["wind"], entries[0]["gust"]
+        wind_speed, wind_gust, wind_deg = entries[0]["wind"], entries[0]["gust"], None
 
     now = {
         "temp": current["main"]["temp"],
@@ -318,6 +372,8 @@ def openweather_weather(params):
         "humidity": current["main"]["humidity"],
         "wind": wind_speed,
         "gust": wind_gust,
+        "wind_deg": wind_deg,
+        "pressure": current["main"].get("pressure"),
         "clouds": current.get("clouds", {}).get("all"),
         "visibility_m": current.get("visibility"),
         "description": current["weather"][0]["description"],
@@ -378,7 +434,7 @@ def openmeteo_forecast(lat, lon):
         "wind_speed_unit": "ms",
         "timeformat": "unixtime",
         "current": "temperature_2m,relative_humidity_2m,apparent_temperature,weather_code,"
-                   "cloud_cover,wind_speed_10m,wind_gusts_10m,visibility",
+                   "cloud_cover,wind_speed_10m,wind_gusts_10m,wind_direction_10m,pressure_msl,visibility",
         "hourly": "temperature_2m,relative_humidity_2m,precipitation_probability,precipitation,"
                   "weather_code,wind_speed_10m,wind_gusts_10m",
         "daily": "sunrise,sunset",
@@ -423,6 +479,8 @@ def openmeteo_weather(params):
         "humidity": cur["relative_humidity_2m"],
         "wind": cur.get("wind_speed_10m") or 0,
         "gust": cur.get("wind_gusts_10m"),
+        "wind_deg": cur.get("wind_direction_10m"),
+        "pressure": cur.get("pressure_msl"),
         "clouds": cur.get("cloud_cover"),
         "visibility_m": cur.get("visibility"),
         "description": wmo(cur.get("weather_code")),
@@ -543,14 +601,14 @@ def unique(values):
     return out
 
 
-def nominatim_get(params):
+def nominatim_get(params, url=NOMINATIM_REVERSE_URL):
     global _nominatim_last
     with _nominatim_lock:  # at most one request a second
         wait = 1.0 - (time.monotonic() - _nominatim_last)
         if wait > 0:
             time.sleep(wait)
         _nominatim_last = time.monotonic()
-    response = requests.get(NOMINATIM_REVERSE_URL, params=params, headers=NOMINATIM_HEADERS,
+    response = requests.get(url, params=params, headers=NOMINATIM_HEADERS,
                             timeout=NOMINATIM_TIMEOUT)
     response.raise_for_status()
     return response.json()
@@ -657,6 +715,141 @@ def weather_with_place(params, map_zoom=None):
         result["place"] = place
         result["current"]["city"] = place["label"]
     return result
+
+
+# =========================
+# SEARCHING AIRPORTS, LANDMARKS AND OTHER SPOTS
+# =========================
+# The weather services only know towns and cities. "Dallas International Airport" or
+# "IIT Bombay" is looked up in OpenStreetMap, and the weather fetched for that exact spot.
+SPOT_WORDS = re.compile(
+    r"\b((?:international |domestic )?(?:airport|aerodrome|airfield)|(?:railway |train |metro |bus )?(?:station|terminal)|"
+    r"university|college|institute|campus|iit|nit|iim|school|hospital|museum|palace|fort|castle|temple|mandir|"
+    r"mosque|masjid|church|cathedral|basilica|monastery|shrine|tomb|tower|bridge|dam|gate|statue|monument|memorial|"
+    r"stadium|arena|mall|market|bazaar|hotel|resort|park|garden|gardens|zoo|sanctuary|beach|falls|waterfall|waterfalls|"
+    r"lake|hill|hills|cave|caves|island|port|harbour|harbor|tech park|circuit|theatre|theater|studio|studios)\b", re.I)
+BIG_CITY = 100_000      # people; "Hyderabad airport" means the one near the big Hyderabad
+NEAR_KM = 80
+MIN_IMPORTANCE = 0.2    # OpenStreetMap's 0-1 score; shops and the like are close to 0
+_spot_cache = OrderedDict()
+
+
+def plain_words(text):
+    """The words of a name, lower case and without accents."""
+    text = unicodedata.normalize("NFKD", str(text)).encode("ascii", "ignore").decode().lower()
+    return set(re.findall(r"[a-z0-9]+", text))
+
+
+def distance_km(lat1, lon1, lat2, lon2):
+    lat1, lon1, lat2, lon2 = map(math.radians, (lat1, lon1, lat2, lon2))
+    a = math.sin((lat2 - lat1) / 2) ** 2 + math.cos(lat1) * math.cos(lat2) * math.sin((lon2 - lon1) / 2) ** 2
+    return 12742 * math.asin(math.sqrt(a))
+
+
+def nominatim_search(query, near=None):
+    """Matches for a name, best first. near: only within about 60 km of (lat, lon)."""
+    params = {"q": query, "format": "jsonv2", "limit": 10 if near else 3, "addressdetails": 1, "extratags": 1,
+              "accept-language": "en"}
+    if near:
+        lat, lon = near
+        params.update(viewbox=f"{lon - 0.6:.4f},{lat + 0.55:.4f},{lon + 0.6:.4f},{lat - 0.55:.4f}", bounded=1)
+    results = nominatim_get(params, NOMINATIM_SEARCH_URL)
+    return results if isinstance(results, list) else []
+
+
+def big_city(name):
+    """(lat, lon) of the largest city with this name, or None."""
+    try:
+        data = http_get_json(OPEN_METEO_GEOCODE_URL, {"name": name, "count": 10, "language": "en", "format": "json"})
+    except WeatherError:
+        return None
+    cities = [c for c in data.get("results") or [] if (c.get("population") or 0) >= BIG_CITY]
+    best = max(cities, key=lambda c: c["population"], default=None)
+    return (best["latitude"], best["longitude"]) if best else None
+
+
+def spot_from_result(result):
+    """OpenStreetMap search result -> the same {name, area, label...} as a map click, plus lat/lon."""
+    address = result.get("address") or {}
+    name = result.get("name") or str(result.get("display_name") or "").split(",")[0]
+    town = next((clean_place_name(address[k]) for k in ("city", "town", "village", "municipality", "county")
+                 if address.get(k)), None)
+    code = (address.get("country_code") or "").upper()
+    spot = {
+        "name": name,
+        "area": ", ".join(unique([town, address.get("state"), address.get("country")])),
+        "label": ", ".join(unique([name, code])),
+        "source": "OpenStreetMap",
+        "lat": float(result["lat"]), "lon": float(result["lon"]),
+    }
+    tags = result.get("extratags") or {}
+    if isinstance(tags.get("wikipedia"), str):
+        spot["wikipedia"] = tags["wikipedia"][:200]
+    if isinstance(tags.get("wikidata"), str) and re.fullmatch(r"Q\d+", tags["wikidata"]):
+        spot["wikidata"] = tags["wikidata"]
+    return spot
+
+
+def find_spot(query):
+    """The airport, landmark or other spot a search means, or None (then it is treated as a city)."""
+    key = query.lower()
+    with _place_lock:
+        if key in _spot_cache:
+            return _spot_cache[key]
+    kind = SPOT_WORDS.search(query)
+    try:
+        results = nominatim_search(query)
+        best = results[0] if results else None
+        if best and best.get("category") in ("place", "boundary") and kind:
+            best = None   # a town that sounds like a landmark: Fort Worth, College Station
+        elif kind:
+            wanted = plain_words(query) - plain_words(kind.group(0))
+            if best and (best.get("importance") or 0) < MIN_IMPORTANCE and not wanted <= plain_words(best["display_name"]):
+                best = None
+            # several cities can share a name: prefer the spot near the biggest one
+            rest = re.sub(r"\s+", " ", query[:kind.start()] + query[kind.end():]).strip(" ,")
+            city = big_city(rest) if rest else None
+            if city and not (best and distance_km(*city, float(best["lat"]), float(best["lon"])) <= NEAR_KM):
+                nearby = nominatim_search(kind.group(0), near=city)
+                nearby = max(nearby, key=lambda r: r.get("importance") or 0, default=None)
+                if nearby and (nearby.get("importance") or 0) >= MIN_IMPORTANCE:
+                    best = nearby
+        elif best and ((best.get("importance") or 0) < MIN_IMPORTANCE
+                       or not plain_words(query) <= plain_words(best["display_name"])):
+            best = None   # only a loose match: more likely a misspelled city
+        spot = spot_from_result(best) if best else None
+    except (requests.RequestException, ValueError, KeyError, TypeError) as e:
+        print(f"Spot search (Nominatim) failed: {e}")
+        return None
+    with _place_lock:
+        _spot_cache[key] = spot
+        while len(_spot_cache) > PLACE_CACHE_MAX:
+            _spot_cache.popitem(last=False)
+    return spot
+
+
+def weather_at_spot(spot, query):
+    result = get_weather({"lat": spot["lat"], "lon": spot["lon"]})
+    result["place"] = {k: v for k, v in spot.items() if k not in ("lat", "lon")}
+    result["current"].update(city=spot["label"], lat=spot["lat"], lon=spot["lon"])
+    if not plain_words(query) <= plain_words(spot["label"]) or not plain_words(spot["name"]) <= plain_words(query):
+        result["matched_from"] = query
+    return result
+
+
+def search_weather(query):
+    """Weather for whatever was typed: a city, an airport, a landmark... Raises WeatherError if unknown."""
+    if SPOT_WORDS.search(query):
+        spot = find_spot(query)
+        if spot:
+            return weather_at_spot(spot, query)
+    try:
+        return get_weather({"q": query})
+    except WeatherError as e:
+        spot = find_spot(query) if e.status == 404 else None
+        if not spot:
+            raise
+        return weather_at_spot(spot, query)
 
 
 # =========================
@@ -972,27 +1165,110 @@ def us_aqi_label(value):
 OPENWEATHER_AQI_LABELS = {1: "Good", 2: "Fair", 3: "Moderate", 4: "Poor", 5: "Very poor"}
 
 
-def get_air_quality(lat, lon):
-    """Air quality summary text, or None if unavailable."""
+POLLUTANTS = [  # name shown, OpenWeather's name, Open-Meteo's name
+    ("PM2.5", "pm2_5", "pm2_5"),
+    ("PM10", "pm10", "pm10"),
+    ("Ozone", "o3", "ozone"),
+    ("NO₂", "no2", "nitrogen_dioxide"),
+    ("SO₂", "so2", "sulphur_dioxide"),
+    ("CO", "co", "carbon_monoxide"),
+]
+
+
+def pollutant_list(values, column):
+    return [{"name": names[0], "value": round(values[names[column]])}
+            for names in POLLUTANTS if values.get(names[column]) is not None]
+
+
+def air_quality_details(lat, lon):
+    """Air quality now: label, index, its scale and the pollutants in µg/m³. None if unavailable."""
     if OPENWEATHER_API_KEY:
         try:
             item = openweather_get("air_pollution", {"lat": lat, "lon": lon})["list"][0]
             aqi = item["main"]["aqi"]
-            pm25 = item.get("components", {}).get("pm2_5")
-            summary = f"{OPENWEATHER_AQI_LABELS.get(aqi, 'Unknown')} (AQI {aqi} on a 1-5 scale"
-            summary += f", PM2.5 {round(pm25)} µg/m³)" if pm25 is not None else ")"
-            return summary
+            return {"label": OPENWEATHER_AQI_LABELS.get(aqi, "Unknown"), "index": aqi, "scale": "1-5",
+                    "pollutants": pollutant_list(item.get("components") or {}, 1), "source": "OpenWeather"}
         except (WeatherError, KeyError, IndexError, TypeError, ValueError):
             pass
     try:
-        current = http_get_json(OPEN_METEO_AIR_URL, {"latitude": lat, "longitude": lon,
-                                                      "current": "us_aqi,pm2_5"})["current"]
-        aqi = current["us_aqi"]
-        summary = f"{us_aqi_label(aqi)} (US AQI {round(aqi)}"
-        summary += f", PM2.5 {round(current['pm2_5'])} µg/m³)" if current.get("pm2_5") is not None else ")"
-        return summary
+        current = http_get_json(OPEN_METEO_AIR_URL, {
+            "latitude": lat, "longitude": lon,
+            "current": ",".join(["us_aqi"] + [names[2] for names in POLLUTANTS])})["current"]
+        aqi = round(current["us_aqi"])
+        return {"label": us_aqi_label(aqi), "index": aqi, "scale": "US AQI",
+                "pollutants": pollutant_list(current, 2), "source": "Open-Meteo"}
     except (WeatherError, KeyError, IndexError, TypeError, ValueError):
         return None
+
+
+def get_air_quality(lat, lon):
+    """Air quality summary text for the AI, or None if unavailable."""
+    air = air_quality_details(lat, lon)
+    if not air:
+        return None
+    index = f"AQI {air['index']} on a 1-5 scale" if air["scale"] == "1-5" else f"US AQI {air['index']}"
+    pm25 = next((p["value"] for p in air["pollutants"] if p["name"] == "PM2.5"), None)
+    return f"{air['label']} ({index}" + (f", PM2.5 {pm25} µg/m³)" if pm25 is not None else ")")
+
+
+# =========================
+# OTHER LARGE CITIES (the list on the main page)
+# =========================
+LARGE_CITIES = [  # name, country, code, lat, lon
+    ("New Delhi", "India", "IN", 28.6139, 77.2090),
+    ("Mumbai", "India", "IN", 19.0760, 72.8777),
+    ("New York", "United States", "US", 40.7128, -74.0060),
+    ("Beijing", "China", "CN", 39.9042, 116.4074),
+    ("London", "United Kingdom", "GB", 51.5074, -0.1278),
+    ("Tokyo", "Japan", "JP", 35.6895, 139.6917),
+    ("Dubai", "United Arab Emirates", "AE", 25.2048, 55.2708),
+    ("Singapore", "Singapore", "SG", 1.3521, 103.8198),
+    ("Paris", "France", "FR", 48.8566, 2.3522),
+    ("Sydney", "Australia", "AU", -33.8688, 151.2093),
+]
+CITIES_TTL = 600    # seconds the list is reused, so visits don't use up the weather quota
+_cities_cache = {"time": 0.0, "cities": None}
+_cities_lock = threading.Lock()
+
+
+def cities_from_openweather():
+    def one(city):
+        data = openweather_get("weather", {"lat": city[3], "lon": city[4]})
+        sun = data.get("sys", {})
+        night = bool(sun.get("sunrise") and sun.get("sunset")
+                     and not sun["sunrise"] <= data["dt"] < sun["sunset"])
+        return data["main"]["temp"], data["weather"][0]["description"], night
+    return list(_forecast_pool.map(one, LARGE_CITIES))
+
+
+def cities_from_openmeteo():
+    data = http_get_json(OPEN_METEO_FORECAST_URL, {
+        "latitude": ",".join(str(c[3]) for c in LARGE_CITIES),
+        "longitude": ",".join(str(c[4]) for c in LARGE_CITIES),
+        "current": "temperature_2m,weather_code,is_day",
+    })
+    return [(d["current"]["temperature_2m"], wmo(d["current"]["weather_code"]), not d["current"]["is_day"])
+            for d in data]
+
+
+def large_cities():
+    """Current weather of LARGE_CITIES, all from one source. Raises WeatherError if none answers."""
+    with _cities_lock:   # visitors arriving together share one lookup
+        if _cities_cache["cities"] and time.time() - _cities_cache["time"] < CITIES_TTL:
+            return _cities_cache["cities"]
+        readings = None
+        if OPENWEATHER_API_KEY:
+            try:
+                readings = cities_from_openweather()
+            except (WeatherError, KeyError, IndexError, TypeError) as e:
+                print(f"Large cities (OpenWeather) failed: {e!r} -> using Open-Meteo")
+        if readings is None:
+            readings = cities_from_openmeteo()
+        cities = [{"name": c[0], "country": c[1], "query": f"{c[0]},{c[2]}",
+                   "temp": round(temp), "description": description, "night": night}
+                  for c, (temp, description, night) in zip(LARGE_CITIES, readings)]
+        _cities_cache.update(time=time.time(), cities=cities)
+        return cities
 
 
 # =========================
@@ -1069,9 +1345,11 @@ def gemini_error_message(err):
 
 CITY_FIX_PROMPT = (
     "You fix place names for a weather API. The user gives a place name that may be "
-    "a nickname, old name, abbreviation or misspelling (for example 'Vizag', 'Bombay', "
-    "'Hydrabad', 'NYC'). Reply with ONLY the official English city name and its ISO "
-    "3166 country code, like 'Visakhapatnam, IN'. If it is not a real place, reply NONE."
+    "a nickname, old name, abbreviation, airport code or misspelling (for example 'Vizag', "
+    "'Bombay', 'Hydrabad', 'NYC', 'DFW'). For a city, reply with ONLY the official English "
+    "city name and its ISO 3166 country code, like 'Visakhapatnam, IN'. For an airport, "
+    "station, landmark or other spot, reply with ONLY its official English name, like "
+    "'Dallas Fort Worth International Airport'. If it is not a real place, reply NONE."
 )
 
 
@@ -1106,8 +1384,9 @@ def home():
 
 @app.route("/map")
 def world_map():
-    # World Map: click anywhere to see the place's name and weather below the map
-    return render_template("map.html")
+    # everything is on the main page now; old links to the World Map page still work
+    query = request.query_string.decode("ascii", "ignore")
+    return redirect("/?" + query if query else "/")
 
 
 # =========================
@@ -1137,7 +1416,7 @@ def weather():
 
     try:
         if city:
-            return jsonify(get_weather(params))
+            return jsonify(search_weather(city))
         return jsonify(weather_with_place(params, map_zoom))
     except WeatherError as e:
         error = e
@@ -1147,7 +1426,7 @@ def weather():
         corrected = ai_correct_city(city)
         if corrected:
             try:
-                result = get_weather({"q": corrected})
+                result = search_weather(corrected)
                 result["matched_from"] = city
                 return jsonify(result)
             except WeatherError:
@@ -1173,6 +1452,28 @@ def place_info_route():
 
 
 # =========================
+# AIR QUALITY AND LARGE CITIES ROUTES
+# =========================
+@app.route("/air-quality")
+def air_quality_route():
+    coords = parse_coordinates(request.args.get("lat"), request.args.get("lon"))
+    if not coords:
+        return jsonify({"error": "Invalid coordinates."}), 400
+    air = air_quality_details(*coords)
+    if not air:
+        return jsonify({"error": "Air quality is not available right now."}), 502
+    return jsonify(air)
+
+
+@app.route("/cities")
+def cities_route():
+    try:
+        return jsonify({"cities": large_cities()})
+    except WeatherError as e:
+        return jsonify({"error": e.message}), e.status
+
+
+# =========================
 # GEMINI AI CHAT ROUTE
 # =========================
 SYSTEM_PROMPT = """You are "Weather Buddy", a friendly weather and travel planning assistant inside a weather app.
@@ -1188,7 +1489,7 @@ You help with anything that depends on the weather:
 Rules:
 1. Use ONLY the live weather data provided below and from the get_weather tool. Never invent temperatures, dates or conditions. The forecast only covers the days listed; if asked about a later day, say so.
 2. Name the place and the specific days or times you mean, and quote the key numbers (temperature range, rain chance, wind).
-3. If the user mentions another city (e.g. where they travel from or to, or a place to compare), call the get_weather tool for it and use both places in your answer. Do not call it for the selected location; its data is already provided.
+3. If the user mentions another place: a city, airport, station or landmark (e.g. where they travel from or to, or a place to compare), call the get_weather tool for it and use both places in your answer. Do not call it for the selected location; its data is already provided.
 4. You do not have live schedules, prices, traffic or road conditions. Base transport advice on the weather and on what the user tells you, and briefly suggest checking schedules or alerts when it matters.
 5. Format: start with a one-line summary. Then use short sections with bold labels such as **Weather:**, **Clothes:**, **Luggage:**, **Transport:**, **Best time:** and **Tips:**, including only the sections the question needs, each with 1 to 4 bullet points starting with "- ". Keep the whole answer under 220 words. No tables and no # headings.
 6. For a simple question, give a short direct answer without sections.
@@ -1198,15 +1499,16 @@ Rules:
 WEATHER_FUNCTION = types.FunctionDeclaration(
     name="get_weather",
     description=(
-        "Get current weather, air quality and the 7-day forecast for another city, "
-        "such as the place the user is travelling from or to."
+        "Get current weather, air quality and the 7-day forecast for another place, "
+        "such as the city, airport or landmark the user is travelling from or to."
     ),
     parameters=types.Schema(
         type="OBJECT",
         properties={
             "city": types.Schema(
                 type="STRING",
-                description="Official city name, optionally with country code, e.g. 'Hyderabad, IN'",
+                description="City with country code, e.g. 'Hyderabad, IN', or the official name of an "
+                            "airport, station or landmark, e.g. 'Dallas Fort Worth International Airport'",
             )
         },
         required=["city"],
@@ -1257,7 +1559,7 @@ def run_weather_tool(city):
     if not city:
         return "Error: no city name was given."
     try:
-        weather_data = get_weather({"q": normalize_city(city)})
+        weather_data = search_weather(normalize_city(city))
     except WeatherError as e:
         return f"Error looking up '{city}': {e.message} Try the official city name."
 
