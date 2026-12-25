@@ -16,54 +16,144 @@
 </head>
 <body>
 
+<!-- Colours shared by the weather icons (drawn in weather-icons.js) -->
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+    <defs>
+        <radialGradient id="wi-sun" cx="35%" cy="30%" r="75%">
+            <stop offset="0" stop-color="#ffe58a"/><stop offset=".55" stop-color="#ffb627"/><stop offset="1" stop-color="#f58a07"/>
+        </radialGradient>
+        <radialGradient id="wi-moon" cx="35%" cy="30%" r="80%">
+            <stop offset="0" stop-color="#fffbe6"/><stop offset="1" stop-color="#f3cf6b"/>
+        </radialGradient>
+        <linearGradient id="wi-cloud" x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0" stop-color="#ffffff"/><stop offset="1" stop-color="#c3cfe6"/>
+        </linearGradient>
+        <linearGradient id="wi-dark-cloud" x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0" stop-color="#dfe6f3"/><stop offset="1" stop-color="#8d9cbd"/>
+        </linearGradient>
+    </defs>
+</svg>
+
 <div class="container">
+    <h1 class="sr-only">Weather Explorer</h1>
 
-    <h1>🌍 Weather Explorer</h1>
-
-    <!-- Search -->
-    <div class="search-section">
-        <div class="search-box">
-            <input type="text" id="cityInput" placeholder="Search any city..." aria-label="City name">
-            <button type="button" onclick="searchCity()">Search</button>
+    <!-- Top bar -->
+    <header class="topbar">
+        <div class="popover-wrap">
+            <button type="button" class="round-btn" id="menuButton" aria-label="Menu" aria-expanded="false" aria-controls="menuPanel">
+                <svg width="18" height="18" viewBox="0 0 18 18" aria-hidden="true"><g fill="currentColor"><rect x="1" y="1" width="7" height="7" rx="2"/><rect x="10" y="1" width="7" height="7" rx="2"/><rect x="1" y="10" width="7" height="7" rx="2"/><rect x="10" y="10" width="7" height="7" rx="2"/></g></svg>
+            </button>
+            <nav class="popover" id="menuPanel" aria-label="Menu" hidden>
+                <button type="button" id="locateButton">Use my location</button>
+                <button type="button" id="menuTrip">What to wear, pack and how to travel</button>
+            </nav>
         </div>
-    </div>
+        <div class="popover-wrap">
+            <button type="button" class="round-btn" id="alertsButton" aria-label="Weather alerts" aria-expanded="false" aria-controls="alertsPanel">
+                <svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M12 22a2.5 2.5 0 0 0 2.5-2.5h-5A2.5 2.5 0 0 0 12 22zm7-6V11a7 7 0 0 0-5.5-6.8V3.5a1.5 1.5 0 0 0-3 0v.7A7 7 0 0 0 5 11v5l-2 2v.5h18V18z"/></svg>
+                <span class="alert-dot" id="alertDot" hidden></span>
+            </button>
+            <div class="popover alerts" id="alertsPanel" hidden></div>
+        </div>
+        <div class="location" id="locationName">
+            <svg width="14" height="18" viewBox="0 0 14 18" aria-hidden="true"><path fill="currentColor" fill-rule="evenodd" d="M7 0a7 7 0 0 0-7 7c0 5 7 11 7 11s7-6 7-11a7 7 0 0 0-7-7zm0 9.5A2.5 2.5 0 1 1 7 4.5a2.5 2.5 0 0 1 0 5z"/></svg>
+            <span><strong id="placeName">Weather Explorer</strong><span id="placeArea"></span></span>
+        </div>
 
-    <!-- Map -->
-    <div class="map-header">
-        <p>Click anywhere on the map to see the weather there.</p>
-        <a class="world-map-link" href="{{ url_for('world_map') }}">Open the World Map</a>
-    </div>
-    <div id="map"></div>
+        <form class="search-box" id="searchForm" role="search" autocomplete="off">
+            <button type="submit" aria-label="Search">
+                <svg width="18" height="18" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="7.5" cy="7.5" r="6"/><path d="m12 12 4.5 4.5"/></svg>
+            </button>
+            <input type="search" id="cityInput" placeholder="City, airport or landmark..." aria-label="City, airport or landmark" maxlength="100">
+        </form>
 
-    <!-- Weather -->
-    <div id="currentWeather" class="card">
-        <p class="status">Search for a city or click anywhere on the map.</p>
-    </div>
+        <div class="theme-switch" role="group" aria-label="Brightness">
+            <button type="button" id="themeLight" aria-label="Light" aria-pressed="true">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="4.5"/><path d="M12 2v2.5M12 19.5V22M2 12h2.5M19.5 12H22M4.900 4.900l1.800 1.800M17.300 17.300l1.800 1.800M4.900 19.100l1.800-1.800M17.300 6.700l1.800-1.800"/></svg>
+            </button>
+            <button type="button" id="themeDark" aria-label="Dark" aria-pressed="false">
+                <svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M20.5 14.5A9 9 0 0 1 9.5 3.5a9 9 0 1 0 11 11z"/></svg>
+            </button>
+        </div>
+    </header>
 
-    <h2 id="forecastTitle">7-Day Forecast</h2>
-    <div id="forecast" class="forecast-container"></div>
+    <main class="dashboard" id="dashboard">
 
+        <!-- Forecast -->
+        <section class="forecast-panel" aria-label="Forecast">
+            <div class="panel-head">
+                <div class="tabs" id="rangeTabs" role="group" aria-label="Days shown">
+                    <button type="button" data-range="today" aria-pressed="false">Today</button>
+                    <button type="button" data-range="tomorrow" aria-pressed="false">Tomorrow</button>
+                    <button type="button" data-range="week" aria-pressed="true" id="forecastTitle">Next 7 days</button>
+                </div>
+                <div class="pill-switch" id="modeSwitch" role="group" aria-label="Show">
+                    <button type="button" data-mode="forecast" aria-pressed="true">Forecast</button>
+                    <button type="button" data-mode="air" aria-pressed="false">Air quality</button>
+                </div>
+            </div>
+            <div class="days" id="forecast"></div>
+        </section>
+
+        <!-- Chance of rain -->
+        <section class="rain-panel" aria-labelledby="rainTitle">
+            <div class="panel-head"><h2 id="rainTitle">Chance of rain</h2><span class="panel-note" id="rainNote"></span></div>
+            <div class="rain-chart" id="rainChart"></div>
+        </section>
+
+        <!-- Map -->
+        <section class="map-panel" aria-labelledby="mapTitle">
+            <div class="panel-head">
+                <h2 id="mapTitle">Global map</h2>
+                <p class="map-now" id="mapNow"></p>
+                <div class="map-buttons">
+                    <button type="button" class="soft-btn" id="wideButton" aria-expanded="false">View wide</button>
+                    <button type="button" class="soft-btn" id="fullButton" aria-pressed="false">Full screen</button>
+                </div>
+            </div>
+            <div id="map"></div>
+        </section>
+
+        <!-- Other large cities -->
+        <section class="cities-panel" aria-labelledby="citiesTitle">
+            <div class="panel-head">
+                <h2 id="citiesTitle">Other large cities</h2>
+                <button type="button" class="link-btn" id="showAllCities" aria-expanded="false">Show all</button>
+            </div>
+            <div class="cities" id="cities" tabindex="0" aria-label="Weather in other large cities"></div>
+        </section>
+
+        <!-- Photos and About -->
+        <section class="photos-panel" aria-labelledby="photosTitle">
+            <div class="panel-head"><h2 id="photosTitle">Photos of the area</h2></div>
+            <div class="glass" id="placeMedia" aria-live="polite"></div>
+        </section>
+    </main>
+
+    <p class="source-note" id="sourceNote"></p>
 </div>
 
-<!-- Chat Button -->
-<button type="button" class="chat-btn" onclick="toggleChat()" aria-label="Open weather chat">💬</button>
-
-<!-- Chat Box -->
-<div id="chatBox" class="chat-box hidden">
+<!-- Weather Buddy: opens from the button in the bottom-right corner -->
+<button type="button" class="chat-btn" id="chatButton" aria-label="Weather Buddy chat" title="Weather Buddy" aria-expanded="false" aria-controls="chatBox">💬</button>
+<section id="chatBox" class="chat-box" aria-labelledby="chatTitle" hidden>
     <div class="chat-header">
-        <div>
-            <div class="chat-title">🌦️ Weather Buddy</div>
+        <div class="chat-heading">
+            <h2 id="chatTitle">🌦️ Weather Buddy</h2>
             <div id="chatLocation" class="chat-location">No place selected yet</div>
         </div>
-        <button type="button" class="chat-clear" onclick="clearChat()" title="Start a new chat">New chat</button>
+        <button type="button" class="soft-btn" onclick="clearChat()">New chat</button>
+        <button type="button" class="soft-btn" id="chatClose" aria-label="Close chat">✕</button>
     </div>
-    <div id="chatMessages" class="chat-messages"></div>
+    <div id="chatMessages" class="chat-messages" tabindex="0" aria-label="Conversation"></div>
     <div id="chatSuggestions" class="chat-suggestions"></div>
     <div class="chat-input-area">
         <input type="text" id="chatInput" placeholder="Ask about clothes, packing, travel..." aria-label="Chat message" maxlength="1500">
         <button type="button" id="chatSend" onclick="sendMessage()">Send</button>
     </div>
-</div>
+</section>
+
+<!-- Loading and error messages -->
+<p id="status" class="status-line" role="status" hidden></p>
 
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"
         integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin=""></script>
@@ -72,6 +162,7 @@
 <script src="https://unpkg.com/@maplibre/maplibre-gl-leaflet@0.1.4/leaflet-maplibre-gl.js"
         integrity="sha384-tXYNKOHx4T02jMP7YYCtBxPIv1B5gaA5mcVPBzqMp6d7VzWzxJgI2aWF/nJLrQdS" crossorigin=""></script>
 <script src="{{ url_for('static', filename='map-core.js') }}"></script>
+<script src="{{ url_for('static', filename='weather-icons.js') }}"></script>
 <script src="{{ url_for('static', filename='script.js') }}"></script>
 
 </body>
